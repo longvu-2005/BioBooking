@@ -2,6 +2,7 @@ const authService = require("../services/authService");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const OTP_REGEX = /^\d{6}$/;
 
 const register = async (req, res, next) => {
     try {
@@ -111,6 +112,29 @@ const login = async (req, res, next) => {
     }
 };
 
+const googleLogin = async (req, res, next) => {
+    try {
+        const { credential } = req.body || {};
+
+        if (!credential || typeof credential !== "string" || !credential.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Google credential token is required."
+            });
+        }
+
+        const data = await authService.googleLogin({ credential: credential.trim() });
+
+        return res.status(200).json({
+            success: true,
+            message: "Đăng nhập Google thành công.",
+            data
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 const getMe = async (req, res, next) => {
     try {
         const user = await authService.getCurrentUser(req.user.id);
@@ -125,8 +149,106 @@ const getMe = async (req, res, next) => {
     }
 };
 
+const forgotPassword = async (req, res, next) => {
+    try {
+        const { email } = req.body || {};
+
+        if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+            return res.status(400).json({
+                success: false,
+                field: "email",
+                message: "Email không hợp lệ."
+            });
+        }
+
+        const data = await authService.forgotPasswordOtp({ email });
+
+        return res.status(200).json({
+            success: true,
+            message: "Mã OTP khôi phục mật khẩu đã được gửi tới email của bạn.",
+            data
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const verifyOtp = async (req, res, next) => {
+    try {
+        const { email, otp } = req.body || {};
+
+        if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+            return res.status(400).json({
+                success: false,
+                field: "email",
+                message: "Email không hợp lệ."
+            });
+        }
+
+        if (!otp || typeof otp !== "string" || !OTP_REGEX.test(otp.trim())) {
+            return res.status(400).json({
+                success: false,
+                field: "otp",
+                message: "Mã OTP phải gồm 6 chữ số."
+            });
+        }
+
+        await authService.verifyResetOtp({ email, otp });
+
+        return res.status(200).json({
+            success: true,
+            message: "Mã OTP hợp lệ."
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const resetPassword = async (req, res, next) => {
+    try {
+        const { email, otp, newPassword } = req.body || {};
+
+        if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+            return res.status(400).json({
+                success: false,
+                field: "email",
+                message: "Email không hợp lệ."
+            });
+        }
+
+        if (!otp || typeof otp !== "string" || !OTP_REGEX.test(otp.trim())) {
+            return res.status(400).json({
+                success: false,
+                field: "otp",
+                message: "Mã OTP phải gồm 6 chữ số."
+            });
+        }
+
+        if (!newPassword || typeof newPassword !== "string" || newPassword.length < 6) {
+            return res.status(400).json({
+                success: false,
+                field: "newPassword",
+                message: "Mật khẩu mới phải có ít nhất 6 ký tự."
+            });
+        }
+
+        await authService.resetPasswordWithOtp({ email, otp, newPassword });
+
+        return res.status(200).json({
+            success: true,
+            message: "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại."
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     register,
     login,
-    getMe
+    googleLogin,
+    getMe,
+    forgotPassword,
+    verifyOtp,
+    resetPassword
 };

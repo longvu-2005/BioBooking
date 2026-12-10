@@ -18,11 +18,7 @@ const buildDbConfig = () => {
         trustServerCertificate: true
     };
 
-    if (process.env.DB_INSTANCE) {
-        options.instanceName = process.env.DB_INSTANCE;
-    }
-
-    return {
+    const dbConfig = {
         user: process.env.DB_USER,
         password: process.env.DB_PASSWORD,
         server: process.env.DB_SERVER,
@@ -36,6 +32,14 @@ const buildDbConfig = () => {
             idleTimeoutMillis: 30000
         }
     };
+
+    if (process.env.DB_PORT) {
+        dbConfig.port = Number(process.env.DB_PORT);
+    } else if (process.env.DB_INSTANCE) {
+        options.instanceName = process.env.DB_INSTANCE;
+    }
+
+    return dbConfig;
 };
 
 let poolPromise = null;

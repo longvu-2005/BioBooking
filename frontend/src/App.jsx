@@ -1,17 +1,11 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import RegisterPage from "./pages/RegisterPage";
-import DashboardPlaceholder from "./pages/DashboardPlaceholder";
+import { AuthProvider } from "./context/AuthContext";
+import AppRoutes from "./routes/AppRoutes";
 
 function App() {
     return (
-        <BrowserRouter>
-            <Routes>
-                <Route path="/" element={<Navigate to="/register" replace />} />
-                <Route path="/register" element={<RegisterPage />} />
-                <Route path="/dashboard" element={<DashboardPlaceholder />} />
-                <Route path="*" element={<Navigate to="/register" replace />} />
-            </Routes>
-        </BrowserRouter>
+        <AuthProvider>
+            <AppRoutes />
+        </AuthProvider>
     );
 }
 

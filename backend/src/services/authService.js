@@ -1,8 +1,18 @@
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
+const { OAuth2Client } = require("google-auth-library");
 const { sql, getPool } = require("../config/database");
 const { signToken } = require("../utils/jwt");
+const { sendPasswordResetOtpEmail } = require("../utils/mailer");
+
+const googleClient = new OAuth2Client();
 
 const SALT_ROUNDS = 10;
+const OTP_EXPIRES_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+const otpStore = new Map();
 
 const createHttpError = (statusCode, message, field = null) => {
     const error = new Error(message);
@@ -31,6 +41,50 @@ const formatProfileResponse = (profile) => ({
     isPro: Boolean(profile.IsPro),
     createdAt: profile.CreatedAt
 });
+
+const hashOtp = (normalizedEmail, otp) => {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+        throw new Error("JWT_SECRET is not configured in environment variables.");
+    }
+    return crypto
+        .createHmac("sha256", secret)
+        .update(`${normalizedEmail}:${otp}`)
+        .digest("hex");
+};
+
+const verifyStoredOtp = (normalizedEmail, otp) => {
+    const record = otpStore.get(normalizedEmail);
+
+    if (!record) {
+        throw createHttpError(400, "Mã OTP không tồn tại hoặc đã được sử dụng.", "otp");
+    }
+
+    if (Date.now() > record.expiresAt) {
+        otpStore.delete(normalizedEmail);
+        throw createHttpError(400, "Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.", "otp");
+    }
+
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+        otpStore.delete(normalizedEmail);
+        throw createHttpError(429, "Bạn đã nhập sai OTP quá nhiều lần. Vui lòng yêu cầu mã mới.", "otp");
+    }
+
+    const incomingHash = Buffer.from(hashOtp(normalizedEmail, otp), "hex");
+    const storedHash = Buffer.from(record.otpHash, "hex");
+
+    if (incomingHash.length !== storedHash.length || !crypto.timingSafeEqual(incomingHash, storedHash)) {
+        record.attempts += 1;
+        const remaining = OTP_MAX_ATTEMPTS - record.attempts;
+        if (remaining <= 0) {
+            otpStore.delete(normalizedEmail);
+            throw createHttpError(429, "Bạn đã nhập sai OTP quá nhiều lần. Vui lòng yêu cầu mã mới.", "otp");
+        }
+        throw createHttpError(400, `Mã OTP không chính xác. Còn ${remaining} lần thử.`, "otp");
+    }
+
+    return record;
+};
 
 const register = async ({ shopName, slug, email, password }) => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -224,8 +278,244 @@ const getCurrentUser = async (accountId) => {
     return formatAccountResponse(account);
 };
 
+const forgotPasswordOtp = async ({ email }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingRecord = otpStore.get(normalizedEmail);
+
+    if (existingRecord && Date.now() - existingRecord.createdAt < OTP_RESEND_COOLDOWN_MS) {
+        const waitSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - (Date.now() - existingRecord.createdAt)) / 1000);
+        throw createHttpError(429, `Vui lòng đợi ${waitSeconds} giây trước khi gửi lại mã OTP.`, "email");
+    }
+
+    const pool = await getPool();
+    const result = await pool
+        .request()
+        .input("Email", sql.NVarChar(255), normalizedEmail)
+        .query(`
+            SELECT Id, Email, FullName, IsActive
+            FROM dbo.Accounts
+            WHERE LOWER(Email) = @Email
+        `);
+
+    if (result.recordset.length === 0) {
+        throw createHttpError(404, "Email chưa được đăng ký trong hệ thống.", "email");
+    }
+
+    const account = result.recordset[0];
+    if (!account.IsActive) {
+        throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", "email");
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const now = Date.now();
+
+    otpStore.set(normalizedEmail, {
+        accountId: account.Id,
+        otpHash: hashOtp(normalizedEmail, otp),
+        createdAt: now,
+        expiresAt: now + OTP_EXPIRES_MS,
+        attempts: 0
+    });
+
+    try {
+        await sendPasswordResetOtpEmail({
+            toEmail: account.Email,
+            fullName: account.FullName,
+            otp,
+            expiresInMinutes: 10
+        });
+    } catch (error) {
+        otpStore.delete(normalizedEmail);
+        throw error;
+    }
+
+    return {
+        email: account.Email,
+        expiresInMinutes: 10
+    };
+};
+
+const verifyResetOtp = async ({ email, otp }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    verifyStoredOtp(normalizedEmail, otp.trim());
+    return { valid: true };
+};
+
+const resetPasswordWithOtp = async ({ email, otp, newPassword }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const record = verifyStoredOtp(normalizedEmail, otp.trim());
+
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    const pool = await getPool();
+
+    const updateResult = await pool
+        .request()
+        .input("Id", sql.UniqueIdentifier, record.accountId)
+        .input("PasswordHash", sql.NVarChar(255), passwordHash)
+        .query(`
+            UPDATE dbo.Accounts
+            SET PasswordHash = @PasswordHash
+            WHERE Id = @Id AND IsActive = 1
+        `);
+
+    if (updateResult.rowsAffected[0] === 0) {
+        throw createHttpError(404, "Không tìm thấy tài khoản hợp lệ để cập nhật mật khẩu.");
+    }
+
+    otpStore.delete(normalizedEmail);
+
+    return { updated: true };
+};
+
+const verifyGoogleCredential = async (credential) => {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+        throw createHttpError(503, "GOOGLE_CLIENT_ID is not configured on the server.");
+    }
+
+    let payload;
+    try {
+        const ticket = await googleClient.verifyIdToken({
+            idToken: credential,
+            audience: clientId
+        });
+        payload = ticket.getPayload();
+    } catch {
+        throw createHttpError(401, "Token Google không hợp lệ hoặc đã hết hạn.");
+    }
+
+    if (!payload || !payload.sub || !payload.email) {
+        throw createHttpError(401, "Không thể đọc thông tin tài khoản từ Google token.");
+    }
+
+    if (!payload.email_verified) {
+        throw createHttpError(401, "Email Google chưa được xác minh.");
+    }
+
+    return {
+        googleId: payload.sub,
+        email: payload.email.trim().toLowerCase(),
+        fullName: (payload.name || payload.email.split("@")[0]).trim().slice(0, 150),
+        avatarUrl: payload.picture || null
+    };
+};
+
+const googleLogin = async ({ credential }) => {
+    const googleUser = await verifyGoogleCredential(credential);
+    const pool = await getPool();
+
+    let account = null;
+
+    const byGoogleId = await pool
+        .request()
+        .input("GoogleId", sql.NVarChar(255), googleUser.googleId)
+        .query(`
+            SELECT Id, Email, GoogleId, FullName, Role, IsActive, CreatedAt
+            FROM dbo.Accounts
+            WHERE GoogleId = @GoogleId
+        `);
+
+    if (byGoogleId.recordset.length > 0) {
+        account = byGoogleId.recordset[0];
+        if (!account.IsActive) {
+            throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.");
+        }
+    } else {
+        const byEmail = await pool
+            .request()
+            .input("Email", sql.NVarChar(255), googleUser.email)
+            .query(`
+                SELECT Id, Email, GoogleId, FullName, Role, IsActive, CreatedAt
+                FROM dbo.Accounts
+                WHERE LOWER(Email) = @Email
+            `);
+
+        if (byEmail.recordset.length > 0) {
+            account = byEmail.recordset[0];
+            if (!account.IsActive) {
+                throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.");
+            }
+
+            if (account.GoogleId && account.GoogleId !== googleUser.googleId) {
+                throw createHttpError(409, "Email này đã được liên kết với một tài khoản Google khác.");
+            }
+
+            if (!account.GoogleId) {
+                await pool
+                    .request()
+                    .input("Id", sql.UniqueIdentifier, account.Id)
+                    .input("GoogleId", sql.NVarChar(255), googleUser.googleId)
+                    .query(`
+                        UPDATE dbo.Accounts
+                        SET GoogleId = @GoogleId
+                        WHERE Id = @Id AND GoogleId IS NULL
+                    `);
+            }
+        } else {
+            try {
+                const insertResult = await pool
+                    .request()
+                    .input("Email", sql.NVarChar(255), googleUser.email)
+                    .input("GoogleId", sql.NVarChar(255), googleUser.googleId)
+                    .input("FullName", sql.NVarChar(150), googleUser.fullName)
+                    .query(`
+                        INSERT INTO dbo.Accounts (Email, GoogleId, FullName)
+                        OUTPUT
+                            INSERTED.Id,
+                            INSERTED.Email,
+                            INSERTED.GoogleId,
+                            INSERTED.FullName,
+                            INSERTED.Role,
+                            INSERTED.IsActive,
+                            INSERTED.CreatedAt
+                        VALUES (@Email, @GoogleId, @FullName)
+                    `);
+                account = insertResult.recordset[0];
+            } catch (error) {
+                if (error.number === 2627 || error.number === 2601) {
+                    throw createHttpError(409, "Tài khoản Google hoặc email đã tồn tại.");
+                }
+                throw error;
+            }
+        }
+    }
+
+    const profileResult = await pool
+        .request()
+        .input("AccountId", sql.UniqueIdentifier, account.Id)
+        .query(`
+            SELECT Id, AccountId, Slug, ShopName, ThemeColor, IsPro, CreatedAt
+            FROM dbo.Profiles
+            WHERE AccountId = @AccountId
+        `);
+
+    const profile = profileResult.recordset.length > 0
+        ? formatProfileResponse(profileResult.recordset[0])
+        : null;
+
+    const token = signToken({
+        id: account.Id,
+        email: account.Email,
+        role: account.Role
+    });
+
+    return {
+        user: {
+            ...formatAccountResponse(account),
+            avatarUrl: googleUser.avatarUrl
+        },
+        profile,
+        needsProfileSetup: !profile,
+        token
+    };
+};
+
 module.exports = {
     register,
     login,
-    getCurrentUser
+    googleLogin,
+    getCurrentUser,
+    forgotPasswordOtp,
+    verifyResetOtp,
+    resetPasswordWithOtp
 };
