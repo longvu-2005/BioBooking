@@ -37,10 +37,46 @@ const formatProfileResponse = (profile) => ({
     accountId: profile.AccountId,
     slug: profile.Slug,
     shopName: profile.ShopName,
+    bio: profile.Bio ?? null,
+    avatarUrl: profile.AvatarUrl ?? null,
+    address: profile.Address ?? null,
+    phone: profile.Phone ?? null,
+    zaloUrl: profile.ZaloUrl ?? null,
+    facebookUrl: profile.FacebookUrl ?? null,
     themeColor: profile.ThemeColor,
     isPro: Boolean(profile.IsPro),
     createdAt: profile.CreatedAt
 });
+
+const computeNeedsProfileSetup = (role, profile) => role === "owner" && !profile;
+
+const findProfileByAccountId = async (pool, accountId) => {
+    const profileResult = await pool
+        .request()
+        .input("AccountId", sql.UniqueIdentifier, accountId)
+        .query(`
+            SELECT
+                Id,
+                AccountId,
+                Slug,
+                ShopName,
+                Bio,
+                AvatarUrl,
+                Address,
+                Phone,
+                ZaloUrl,
+                FacebookUrl,
+                ThemeColor,
+                IsPro,
+                CreatedAt
+            FROM dbo.Profiles
+            WHERE AccountId = @AccountId
+        `);
+
+    return profileResult.recordset.length > 0
+        ? formatProfileResponse(profileResult.recordset[0])
+        : null;
+};
 
 const hashOtp = (normalizedEmail, otp) => {
     const secret = process.env.JWT_SECRET;
@@ -172,6 +208,7 @@ const register = async ({ shopName, slug, email, password }) => {
         return {
             user: formatAccountResponse(createdAccount),
             profile: formatProfileResponse(createdProfile),
+            needsProfileSetup: false,
             token
         };
     } catch (error) {
@@ -236,6 +273,8 @@ const login = async ({ email, password }) => {
         throw createHttpError(401, "Invalid email or password.");
     }
 
+    const profile = await findProfileByAccountId(pool, account.Id);
+
     const token = signToken({
         id: account.Id,
         email: account.Email,
@@ -244,6 +283,8 @@ const login = async ({ email, password }) => {
 
     return {
         user: formatAccountResponse(account),
+        profile,
+        needsProfileSetup: computeNeedsProfileSetup(account.Role, profile),
         token
     };
 };
@@ -275,7 +316,13 @@ const getCurrentUser = async (accountId) => {
         throw createHttpError(403, "Account is disabled.");
     }
 
-    return formatAccountResponse(account);
+    const profile = await findProfileByAccountId(pool, account.Id);
+
+    return {
+        user: formatAccountResponse(account),
+        profile,
+        needsProfileSetup: computeNeedsProfileSetup(account.Role, profile)
+    };
 };
 
 const forgotPasswordOtp = async ({ email }) => {
@@ -480,18 +527,7 @@ const googleLogin = async ({ credential }) => {
         }
     }
 
-    const profileResult = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, account.Id)
-        .query(`
-            SELECT Id, AccountId, Slug, ShopName, ThemeColor, IsPro, CreatedAt
-            FROM dbo.Profiles
-            WHERE AccountId = @AccountId
-        `);
-
-    const profile = profileResult.recordset.length > 0
-        ? formatProfileResponse(profileResult.recordset[0])
-        : null;
+    const profile = await findProfileByAccountId(pool, account.Id);
 
     const token = signToken({
         id: account.Id,
@@ -505,7 +541,7 @@ const googleLogin = async ({ credential }) => {
             avatarUrl: googleUser.avatarUrl
         },
         profile,
-        needsProfileSetup: !profile,
+        needsProfileSetup: computeNeedsProfileSetup(account.Role, profile),
         token
     };
 };

@@ -11,6 +11,19 @@ const readStoredJson = (key) => {
     }
 };
 
+const syncProfileStorage = (nextProfile, setProfile) => {
+    if (nextProfile === undefined) {
+        return;
+    }
+    if (nextProfile === null) {
+        localStorage.removeItem("profile");
+        setProfile(null);
+        return;
+    }
+    localStorage.setItem("profile", JSON.stringify(nextProfile));
+    setProfile(nextProfile);
+};
+
 export function AuthProvider({ children }) {
     const [token, setToken] = useState(() => localStorage.getItem("token"));
     const [user, setUser] = useState(() => readStoredJson("user"));
@@ -35,10 +48,7 @@ export function AuthProvider({ children }) {
             localStorage.setItem("user", JSON.stringify(nextUser));
             setUser(nextUser);
         }
-        if (nextProfile) {
-            localStorage.setItem("profile", JSON.stringify(nextProfile));
-            setProfile(nextProfile);
-        }
+        syncProfileStorage(nextProfile, setProfile);
     }, []);
 
     useEffect(() => {
@@ -56,9 +66,11 @@ export function AuthProvider({ children }) {
             try {
                 const res = await getCurrentUser();
                 const freshUser = res?.data?.user;
+                const freshProfile = res?.data?.profile;
                 if (isMounted && freshUser) {
                     localStorage.setItem("user", JSON.stringify(freshUser));
                     setUser(freshUser);
+                    syncProfileStorage(freshProfile, setProfile);
                 }
             } catch (error) {
                 const status = error.response?.status;
@@ -84,6 +96,7 @@ export function AuthProvider({ children }) {
             token,
             user,
             profile,
+            needsProfileSetup: Boolean(user?.role === "owner" && !profile),
             isAuthenticated: Boolean(token),
             isCheckingAuth,
             setAuthSession,

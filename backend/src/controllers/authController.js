@@ -137,12 +137,12 @@ const googleLogin = async (req, res, next) => {
 
 const getMe = async (req, res, next) => {
     try {
-        const user = await authService.getCurrentUser(req.user.id);
+        const data = await authService.getCurrentUser(req.user.id);
 
         return res.status(200).json({
             success: true,
             message: "Current user retrieved successfully.",
-            data: { user }
+            data
         });
     } catch (error) {
         return next(error);

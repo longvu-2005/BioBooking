@@ -43,10 +43,10 @@ function LoginPage() {
                     setAuthSession({
                         token: result.data.token,
                         user: result.data.user,
-                        profile: result.data.profile
+                        profile: result.data.profile ?? null
                     });
                 }
-                navigate("/dashboard", { replace: true });
+                navigate(result?.data?.needsProfileSetup ? "/onboarding" : "/dashboard", { replace: true });
             } catch (error) {
                 const serverMessage = error.response?.data?.message;
                 setGeneralError(serverMessage || "Đăng nhập Google thất bại. Vui lòng thử lại.");
@@ -165,11 +165,12 @@ function LoginPage() {
             if (result?.data) {
                 setAuthSession({
                     token: result.data.token,
-                    user: result.data.user
+                    user: result.data.user,
+                    profile: result.data.profile ?? null
                 });
             }
 
-            navigate("/dashboard", { replace: true });
+            navigate(result?.data?.needsProfileSetup ? "/onboarding" : "/dashboard", { replace: true });
         } catch (error) {
             const status = error.response?.status;
             const serverMessage = error.response?.data?.message;

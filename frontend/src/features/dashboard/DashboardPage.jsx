@@ -1,87 +1,82 @@
-import { useNavigate } from "react-router-dom";
-import BrandLogo from "../../components/BrandLogo";
-import { useAuth } from "../../hooks/useAuth";
+import { useCallback, useEffect, useState } from "react";
+import { FiAlertCircle, FiRefreshCw } from "react-icons/fi";
+import { getDashboardOverview } from "../../services/dashboardService";
+import PublicBioCard from "./components/PublicBioCard";
+import QuickActionsCard from "./components/QuickActionsCard";
+import RecentBookingsCard from "./components/RecentBookingsCard";
+import StatCards from "./components/StatCards";
+import "./DashboardPage.css";
 
 function DashboardPage() {
-    const navigate = useNavigate();
-    const { user, profile, logout } = useAuth();
+    const [overview, setOverview] = useState(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [errorMessage, setErrorMessage] = useState("");
+    const [reloadKey, setReloadKey] = useState(0);
 
-    const handleLogout = () => {
-        logout();
-        navigate("/login", { replace: true });
-    };
+    const handleRetry = useCallback(() => {
+        setErrorMessage("");
+        setIsLoading(true);
+        setReloadKey((prev) => prev + 1);
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        const loadOverview = async () => {
+            try {
+                const res = await getDashboardOverview(controller.signal);
+                setOverview(res?.data || null);
+                setErrorMessage("");
+            } catch (error) {
+                if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
+                    return;
+                }
+                setErrorMessage(
+                    error.response?.data?.message ||
+                        "Không thể tải dữ liệu tổng quan. Vui lòng thử lại."
+                );
+            } finally {
+                if (!controller.signal.aborted) {
+                    setIsLoading(false);
+                }
+            }
+        };
+
+        loadOverview();
+
+        return () => {
+            controller.abort();
+        };
+    }, [reloadKey]);
 
     return (
-        <div
-            style={{
-                minHeight: "100svh",
-                backgroundColor: "var(--color-bg)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "24px 16px"
-            }}
-        >
-            <div
-                style={{
-                    width: "100%",
-                    maxWidth: "480px",
-                    border: "1px solid var(--color-border-soft)",
-                    borderRadius: "var(--radius-lg)",
-                    padding: "32px 24px",
-                    textAlign: "center",
-                    boxShadow: "var(--shadow-card)"
-                }}
-            >
-                <div style={{ marginBottom: "16px" }}>
-                    <BrandLogo />
+        <div className="dashboard-overview">
+            {errorMessage && (
+                <div className="dash-error-banner" role="alert">
+                    <div className="dash-error-banner__msg">
+                        <FiAlertCircle />
+                        <span>{errorMessage}</span>
+                    </div>
+                    <button
+                        type="button"
+                        className="dash-btn dash-btn--secondary dash-btn--sm"
+                        onClick={handleRetry}
+                    >
+                        <FiRefreshCw />
+                        <span>Thử lại</span>
+                    </button>
                 </div>
-                <h1 style={{ margin: "0 0 8px", fontSize: "22px", color: "var(--color-text-heading)" }}>
-                    Xin chào{user?.fullName ? `, ${user.fullName}` : ""}!
-                </h1>
-                <p style={{ margin: "0 0 16px", fontSize: "14px", color: "var(--color-text-muted)" }}>
-                    Phiên đăng nhập của bạn đang hoạt động.
-                </p>
+            )}
 
-                <div
-                    style={{
-                        backgroundColor: "var(--color-primary-soft)",
-                        borderRadius: "var(--radius-md)",
-                        padding: "14px",
-                        fontSize: "14px",
-                        color: "#4c1d95",
-                        textAlign: "left",
-                        marginBottom: "20px"
-                    }}
-                >
-                    {user?.email && <div><strong>Email:</strong> {user.email}</div>}
-                    {user?.role && <div><strong>Vai trò:</strong> {user.role}</div>}
-                    {profile?.slug ? (
-                        <div><strong>Liên kết:</strong> longbio.vn/{profile.slug}</div>
-                    ) : (
-                        <div style={{ marginTop: "6px", color: "#6d28d9" }}>
-                            <strong>Trạng thái hồ sơ:</strong> Chưa tạo trang Bio tiệm (cần hoàn thiện Tên tiệm &amp; Slug ở bước tiếp theo).
-                        </div>
-                    )}
+            <StatCards statistics={overview?.statistics} isLoading={isLoading} />
+
+            <div className="dashboard-main-grid">
+                <RecentBookingsCard bookings={overview?.recentBookings} isLoading={isLoading} />
+
+                <div className="dashboard-side-col">
+                    <PublicBioCard />
+                    <QuickActionsCard />
                 </div>
-
-                <button
-                    type="button"
-                    onClick={handleLogout}
-                    style={{
-                        width: "100%",
-                        height: "44px",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: "10px",
-                        backgroundColor: "#ffffff",
-                        color: "#dc2626",
-                        fontSize: "14px",
-                        fontWeight: 600,
-                        cursor: "pointer"
-                    }}
-                >
-                    Đăng xuất
-                </button>
             </div>
         </div>
     );
