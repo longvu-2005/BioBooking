@@ -1,0 +1,128 @@
+.avail-page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.avail-subtitle {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: #64748b;
+}
+
+.avail-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.avail-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    border: 1px solid #ede9fe;
+    background-color: #ffffff;
+}
+
+.avail-row.is-day-off {
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+}
+
+.avail-day-col {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 190px;
+}
+
+.avail-day-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    width: 76px;
+}
+
+.avail-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #5b21b6;
+    cursor: pointer;
+}
+
+.avail-row.is-day-off .avail-toggle {
+    color: #64748b;
+}
+
+.avail-toggle input {
+    accent-color: #7c3aed;
+    width: 16px;
+    height: 16px;
+}
+
+.avail-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.avail-time-pair {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.avail-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #475569;
+}
+
+.avail-controls input,
+.avail-controls select {
+    height: 36px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 13.5px;
+    color: #0f172a;
+    background: #ffffff;
+}
+
+.avail-off-note {
+    font-size: 13px;
+    color: #94a3b8;
+    font-style: italic;
+}
+
+.avail-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 20px;
+}
+
+@media (max-width: 640px) {
+    .avail-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .avail-time-pair {
+        flex-wrap: wrap;
+    }
+
+    .avail-actions button {
+        width: 100%;
+    }
+}

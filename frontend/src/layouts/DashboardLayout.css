@@ -231,6 +231,7 @@
 }
 
 .dash-header__notif-btn {
+    position: relative;
     width: 38px;
     height: 38px;
     border-radius: 10px;
@@ -242,6 +243,101 @@
     justify-content: center;
     font-size: 17px;
     cursor: pointer;
+}
+
+.dash-notif-wrap {
+    position: relative;
+}
+
+.dash-notif-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background-color: #7c3aed;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dash-notif-dropdown {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: 300px;
+    background: #ffffff;
+    border: 1px solid #ede9fe;
+    border-radius: 14px;
+    box-shadow: 0 20px 40px -15px rgba(76, 29, 149, 0.22);
+    padding: 10px;
+    z-index: 45;
+}
+
+.dash-notif-dropdown__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px 8px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.dash-notif-dropdown__head button {
+    border: none;
+    background: transparent;
+    color: #6d28d9;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dash-notif-empty {
+    padding: 20px 10px;
+    text-align: center;
+    font-size: 13px;
+    color: #64748b;
+}
+
+.dash-notif-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.dash-notif-item {
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.dash-notif-item:hover {
+    background-color: #f5f3ff;
+}
+
+.dash-notif-item__title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.dash-notif-item__msg {
+    font-size: 11.5px;
+    color: #64748b;
+    margin-top: 2px;
 }
 
 .dash-header__notif-btn:hover {

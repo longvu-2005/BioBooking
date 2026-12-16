@@ -68,10 +68,23 @@ function DashboardPage() {
                 </div>
             )}
 
-            <StatCards statistics={overview?.statistics} isLoading={isLoading} />
+            {!errorMessage && (
+                <StatCards statistics={overview?.statistics} isLoading={isLoading} />
+            )}
 
             <div className="dashboard-main-grid">
-                <RecentBookingsCard bookings={overview?.recentBookings} isLoading={isLoading} />
+                {!errorMessage ? (
+                    <RecentBookingsCard bookings={overview?.recentBookings} isLoading={isLoading} />
+                ) : (
+                    <section className="dash-card">
+                        <div className="dash-empty-state">
+                            <p className="dash-empty-state__title">Không thể tải dữ liệu Dashboard</p>
+                            <p className="dash-empty-state__desc">
+                                Vui lòng kiểm tra kết nối máy chủ và bấm &ldquo;Thử lại&rdquo;.
+                            </p>
+                        </div>
+                    </section>
+                )}
 
                 <div className="dashboard-side-col">
                     <PublicBioCard />

@@ -16,10 +16,10 @@ import BrandLogo from "../../components/BrandLogo";
 const NAV_ITEMS = [
     { to: "/dashboard", label: "Tổng quan", icon: FiGrid, end: true },
     { to: "/dashboard/profile", label: "Quản lý cửa hàng", icon: FiShoppingBag },
-    { to: "/dashboard/services", label: "Dịch vụ", icon: FiScissors, soon: true },
-    { to: "/dashboard/bookings", label: "Lịch hẹn", icon: FiCalendar, soon: true },
-    { to: "/dashboard/availability", label: "Khung giờ hoạt động", icon: FiClock, soon: true },
-    { to: "/dashboard/settings", label: "Cài đặt", icon: FiSettings, soon: true }
+    { to: "/dashboard/services", label: "Dịch vụ", icon: FiScissors },
+    { to: "/dashboard/bookings", label: "Lịch hẹn", icon: FiCalendar },
+    { to: "/dashboard/availability", label: "Khung giờ hoạt động", icon: FiClock },
+    { to: "/dashboard/settings", label: "Cài đặt", icon: FiSettings }
 ];
 
 function Sidebar({ isCollapsed, isMobileOpen, onToggleCollapse, onCloseMobile, onLogout }) {

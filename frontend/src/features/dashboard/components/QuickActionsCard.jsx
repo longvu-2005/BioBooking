@@ -21,8 +21,8 @@ function QuickActionsCard() {
                     <span className="quick-action-item__icon">
                         <FiPlusCircle />
                     </span>
-                    <span className="quick-action-item__text">Thêm dịch vụ</span>
-                    <span className="quick-action-item__badge">Sắp ra mắt</span>
+                    <span className="quick-action-item__text">Quản lý dịch vụ</span>
+                    <FiArrowRight className="quick-action-item__arrow" />
                 </Link>
 
                 <Link to="/dashboard/bookings" className="quick-action-item">
@@ -30,7 +30,7 @@ function QuickActionsCard() {
                         <FiCalendar />
                     </span>
                     <span className="quick-action-item__text">Xem lịch hẹn</span>
-                    <span className="quick-action-item__badge">Sắp ra mắt</span>
+                    <FiArrowRight className="quick-action-item__arrow" />
                 </Link>
             </div>
         </section>

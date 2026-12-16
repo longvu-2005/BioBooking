@@ -73,6 +73,7 @@ function ProfileManagementPage() {
                     return;
                 }
                 if (error.response?.status === 404) {
+                    setAuthSession({ profile: null });
                     navigate("/onboarding", { replace: true });
                     return;
                 }
@@ -99,12 +100,12 @@ function ProfileManagementPage() {
     const slugStatus = !normalizedSlug
         ? "idle"
         : normalizedSlug.length > 100 || !SLUG_REGEX.test(normalizedSlug)
-        ? "invalid"
-        : normalizedSlug === initialSlug
-        ? "available"
-        : slugCheck.slug === normalizedSlug
-        ? slugCheck.status
-        : "checking";
+            ? "invalid"
+            : normalizedSlug === initialSlug
+                ? "available"
+                : slugCheck.slug === normalizedSlug
+                    ? slugCheck.status
+                    : "checking";
 
     useEffect(() => {
         if (

@@ -1,0 +1,334 @@
+.pub-page {
+    min-height: 100svh;
+    background: linear-gradient(180deg, #faf7ff 0%, #f3eeff 100%);
+    padding: 24px 16px 44px;
+}
+
+.pub-container {
+    max-width: 560px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.pub-card {
+    background: #ffffff;
+    border-radius: 20px;
+    border: 1px solid #ede9fe;
+    box-shadow: 0 14px 36px -18px rgba(76, 29, 149, 0.16);
+    overflow: hidden;
+}
+
+.pub-center-msg {
+    max-width: 440px;
+    margin: 48px auto;
+    padding: 36px 24px;
+    text-align: center;
+}
+
+.pub-banner {
+    height: 108px;
+    position: relative;
+}
+
+.pub-avatar {
+    width: 80px;
+    height: 80px;
+    border-radius: 9999px;
+    background: #ffffff;
+    border: 4px solid #ffffff;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+    position: absolute;
+    left: 50%;
+    bottom: -36px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    font-weight: 800;
+    color: var(--pub-text);
+    overflow: hidden;
+}
+
+.pub-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pub-profile-body {
+    padding: 46px 22px 24px;
+    text-align: center;
+}
+
+.pub-shop-name {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.pub-slug-pill {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 3px 12px;
+    border-radius: 9999px;
+    background: var(--pub-soft);
+    color: var(--pub-text);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.pub-bio {
+    margin: 12px 0 0;
+    font-size: 14px;
+    color: #475569;
+    line-height: 1.5;
+}
+
+.pub-contact-row {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.pub-contact-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border-radius: 9999px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 12.5px;
+    color: #334155;
+    text-decoration: none;
+}
+
+.pub-section-card {
+    padding: 20px;
+}
+
+.pub-section-title {
+    margin: 0 0 14px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pub-sub-title {
+    margin: 6px 0 2px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #1e293b;
+}
+
+.pub-muted {
+    margin: 0;
+    font-size: 13.5px;
+    color: #64748b;
+}
+
+.pub-services-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.pub-service-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 14px;
+    border: 1.5px solid #e2e8f0;
+    background: #ffffff;
+    text-align: left;
+    cursor: pointer;
+    width: 100%;
+}
+
+.pub-service-item.is-selected {
+    border-color: var(--pub-accent);
+    background: var(--pub-soft);
+}
+
+.pub-service-item__name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pub-service-item__desc {
+    font-size: 12.5px;
+    color: #64748b;
+    margin-top: 3px;
+}
+
+.pub-service-item__meta {
+    margin-top: 5px;
+    font-size: 12px;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pub-service-item__price {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--pub-text);
+    white-space: nowrap;
+}
+
+.pub-date-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.pub-date-field label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1e293b;
+}
+
+.pub-date-field input {
+    height: 40px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 0 12px;
+    font-size: 14px;
+}
+
+.pub-slots-wrap {
+    margin-bottom: 16px;
+}
+
+.pub-slots-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.pub-slot-btn {
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1e293b;
+    cursor: pointer;
+}
+
+.pub-slot-btn.is-selected {
+    background: var(--pub-accent);
+    border-color: var(--pub-accent);
+    color: #ffffff;
+}
+
+.pub-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.pub-form input,
+.pub-form textarea {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+}
+
+.pub-alert-err {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 13px;
+}
+
+.pub-primary-btn {
+    height: 46px;
+    border: none;
+    border-radius: 12px;
+    background: var(--pub-accent);
+    color: #ffffff;
+    font-size: 14.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pub-primary-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.pub-confirm-card {
+    padding: 28px 22px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.pub-confirm-icon {
+    font-size: 44px;
+    color: #059669;
+    margin: 0 auto;
+}
+
+.pub-confirm-box {
+    background: #f8fafc;
+    border-radius: 12px;
+    padding: 14px;
+    text-align: left;
+    font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pub-hours-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pub-hours-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13.5px;
+    color: #334155;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.pub-footer {
+    text-align: center;
+    font-size: 12px;
+    color: #94a3b8;
+    padding-top: 8px;
+}
+
+@media (max-width: 480px) {
+    .pub-slots-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}

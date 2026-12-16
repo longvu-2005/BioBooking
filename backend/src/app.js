@@ -4,6 +4,12 @@ const healthRoutes = require("./routes/health.routes");
 const authRoutes = require("./routes/authRoutes");
 const profileRoutes = require("./routes/profileRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
+const serviceRoutes = require("./routes/serviceRoutes");
+const availabilityRoutes = require("./routes/availabilityRoutes");
+const bookingRoutes = require("./routes/bookingRoutes");
+const publicRoutes = require("./routes/publicRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 const { notFoundHandler, errorHandler } = require("./middlewares/errorHandler");
 
 const app = express();
@@ -15,6 +21,12 @@ app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/services", serviceRoutes);
+app.use("/api/availabilities", availabilityRoutes);
+app.use("/api/bookings", bookingRoutes);
+app.use("/api/public", publicRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

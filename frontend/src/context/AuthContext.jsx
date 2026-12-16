@@ -86,8 +86,16 @@ export function AuthProvider({ children }) {
 
         verifySession();
 
+        const handleUnauthorized = () => {
+            if (isMounted) {
+                clearAuthSession();
+            }
+        };
+        window.addEventListener("auth:unauthorized", handleUnauthorized);
+
         return () => {
             isMounted = false;
+            window.removeEventListener("auth:unauthorized", handleUnauthorized);
         };
     }, [clearAuthSession]);
 

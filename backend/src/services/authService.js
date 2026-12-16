@@ -546,11 +546,71 @@ const googleLogin = async ({ credential }) => {
     };
 };
 
+const updateAccountProfile = async (accountId, { fullName }) => {
+    const pool = await getPool();
+    const result = await pool
+        .request()
+        .input("Id", sql.UniqueIdentifier, accountId)
+        .input("FullName", sql.NVarChar(150), fullName.trim())
+        .query(`
+            UPDATE dbo.Accounts
+            SET FullName = @FullName
+            OUTPUT
+                INSERTED.Id,
+                INSERTED.Email,
+                INSERTED.FullName,
+                INSERTED.Role,
+                INSERTED.IsActive,
+                INSERTED.CreatedAt
+            WHERE Id = @Id AND IsActive = 1
+        `);
+
+    if (result.recordset.length === 0) {
+        throw createHttpError(404, "Không tìm thấy tài khoản.");
+    }
+
+    return formatAccountResponse(result.recordset[0]);
+};
+
+const changeAccountPassword = async (accountId, { currentPassword, newPassword }) => {
+    const pool = await getPool();
+    const result = await pool
+        .request()
+        .input("Id", sql.UniqueIdentifier, accountId)
+        .query("SELECT Id, PasswordHash, IsActive FROM dbo.Accounts WHERE Id = @Id");
+
+    if (result.recordset.length === 0 || !result.recordset[0].IsActive) {
+        throw createHttpError(404, "Không tìm thấy tài khoản hợp lệ.");
+    }
+
+    const account = result.recordset[0];
+    if (account.PasswordHash) {
+        if (!currentPassword) {
+            throw createHttpError(400, "Vui lòng nhập mật khẩu hiện tại.", "currentPassword");
+        }
+        const isMatch = await bcrypt.compare(currentPassword, account.PasswordHash);
+        if (!isMatch) {
+            throw createHttpError(400, "Mật khẩu hiện tại không chính xác.", "currentPassword");
+        }
+    }
+
+    const nextHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    await pool
+        .request()
+        .input("Id", sql.UniqueIdentifier, accountId)
+        .input("PasswordHash", sql.NVarChar(255), nextHash)
+        .query("UPDATE dbo.Accounts SET PasswordHash = @PasswordHash WHERE Id = @Id");
+
+    return { updated: true };
+};
+
 module.exports = {
     register,
     login,
     googleLogin,
     getCurrentUser,
+    updateAccountProfile,
+    changeAccountPassword,
     forgotPasswordOtp,
     verifyResetOtp,
     resetPasswordWithOtp

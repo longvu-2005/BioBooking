@@ -32,7 +32,15 @@ function PublicBioCard() {
             <section className="dash-card public-bio-card">
                 <div className="dash-card__header">
                     <h2 className="dash-card__title">Trang Bio công khai</h2>
-                    <span className="dash-pill-note">Chưa phát hành</span>
+                    <a
+                        href={previewUrl || "#"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="dash-pill-note"
+                        style={{ textDecoration: "none" }}
+                    >
+                        Mở trang
+                    </a>
                 </div>
 
                 <div className="public-bio-identity">
@@ -49,7 +57,9 @@ function PublicBioCard() {
                     </div>
                     <div className="public-bio-meta">
                         <div className="public-bio-name">{shopName}</div>
-                        <div className="public-bio-slug">@{slug || "chua-co-slug"}</div>
+                        <div className="public-bio-slug">
+                            {slug ? `longbio.vn/${slug}` : "@chua-co-slug"}
+                        </div>
                     </div>
                 </div>
 
@@ -76,8 +86,8 @@ function PublicBioCard() {
                             {copyStatus === "copied"
                                 ? "Đã sao chép"
                                 : copyStatus === "error"
-                                ? "Sao chép lỗi"
-                                : "Copy URL"}
+                                    ? "Sao chép lỗi"
+                                    : "Copy URL"}
                         </span>
                     </button>
 

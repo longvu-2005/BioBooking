@@ -25,6 +25,19 @@ export const getCurrentUser = async () => {
     return response.data;
 };
 
+export const updateAccountProfile = async ({ fullName }) => {
+    const response = await api.put("/auth/account", { fullName });
+    return response.data;
+};
+
+export const changeAccountPassword = async ({ currentPassword, newPassword }) => {
+    const response = await api.put("/auth/change-password", {
+        currentPassword,
+        newPassword
+    });
+    return response.data;
+};
+
 export const requestPasswordResetOtp = async ({ email }) => {
     const response = await api.post("/auth/forgot-password", { email });
     return response.data;

@@ -243,11 +243,56 @@ const resetPassword = async (req, res, next) => {
     }
 };
 
+const updateAccount = async (req, res, next) => {
+    try {
+        const { fullName } = req.body || {};
+        if (!fullName || typeof fullName !== "string" || fullName.trim().length === 0 || fullName.trim().length > 150) {
+            return res.status(400).json({
+                success: false,
+                field: "fullName",
+                message: "Họ tên phải từ 1 đến 150 ký tự."
+            });
+        }
+
+        const user = await authService.updateAccountProfile(req.user.id, { fullName });
+        return res.status(200).json({
+            success: true,
+            message: "Cập nhật thông tin tài khoản thành công.",
+            data: { user }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const changePassword = async (req, res, next) => {
+    try {
+        const { currentPassword, newPassword } = req.body || {};
+        if (!newPassword || typeof newPassword !== "string" || newPassword.length < 6) {
+            return res.status(400).json({
+                success: false,
+                field: "newPassword",
+                message: "Mật khẩu mới phải có ít nhất 6 ký tự."
+            });
+        }
+
+        await authService.changeAccountPassword(req.user.id, { currentPassword, newPassword });
+        return res.status(200).json({
+            success: true,
+            message: "Đổi mật khẩu thành công."
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     register,
     login,
     googleLogin,
     getMe,
+    updateAccount,
+    changePassword,
     forgotPassword,
     verifyOtp,
     resetPassword
