@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { FiAlertCircle, FiCheckCircle, FiLock, FiShoppingBag, FiUser } from "react-icons/fi";
 import { useAuth } from "../../hooks/useAuth";
 import { changeAccountPassword, updateAccountProfile } from "../../services/authService";
 import "./SettingsPage.css";
 
 function SettingsPage() {
-    const { user, setAuthSession } = useAuth();
+    const { user, setAuthSession, logout } = useAuth();
+    const navigate = useNavigate();
 
     const [fullName, setFullName] = useState(user?.fullName || "");
     const [accountMsg, setAccountMsg] = useState("");
@@ -66,10 +67,15 @@ function SettingsPage() {
         setIsSavingPass(true);
         try {
             const res = await changeAccountPassword({ currentPassword, newPassword });
-            setPassMsg(res?.message || "Đổi mật khẩu thành công.");
+            setPassMsg(res?.message || "Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
             setCurrentPassword("");
             setNewPassword("");
             setConfirmPassword("");
+            logout();
+            navigate("/login", {
+                replace: true,
+                state: { message: res?.message || "Đổi mật khẩu thành công. Vui lòng đăng nhập lại." }
+            });
         } catch (error) {
             setPassErr(error.response?.data?.message || "Không thể đổi mật khẩu.");
         } finally {

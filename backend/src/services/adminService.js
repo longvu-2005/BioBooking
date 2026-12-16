@@ -127,10 +127,13 @@ const listOwners = async (userRole, { search = "" } = {}) => {
     }));
 };
 
-const toggleOwnerActive = async (adminId, userRole, ownerId) => {
+const updateOwnerStatus = async (adminId, userRole, ownerId, isActive) => {
     assertAdmin(userRole);
     if (!UUID_REGEX.test(String(ownerId || ""))) {
         throw createHttpError(400, "ID tài khoản không hợp lệ.");
+    }
+    if (typeof isActive !== "boolean") {
+        throw createHttpError(400, "Trạng thái isActive phải là giá trị boolean (true hoặc false).");
     }
     if (String(adminId).toLowerCase() === String(ownerId).toLowerCase()) {
         throw createHttpError(400, "Không thể tự khóa tài khoản của chính bạn.");
@@ -140,15 +143,37 @@ const toggleOwnerActive = async (adminId, userRole, ownerId) => {
     const result = await pool
         .request()
         .input("Id", sql.UniqueIdentifier, ownerId)
+        .input("IsActive", sql.Bit, isActive)
         .query(`
             UPDATE dbo.Accounts
-            SET IsActive = CASE WHEN IsActive = 1 THEN 0 ELSE 1 END
-            OUTPUT INSERTED.Id, INSERTED.Email, INSERTED.FullName, INSERTED.IsActive
-            WHERE Id = @Id AND Role = 'owner'
+            SET
+                SessionVersion = CASE
+                    WHEN IsActive = 1 AND @IsActive = 0
+                        THEN SessionVersion + 1
+                    ELSE SessionVersion
+                END,
+                IsActive = @IsActive
+            OUTPUT
+                INSERTED.Id,
+                INSERTED.Email,
+                INSERTED.FullName,
+                INSERTED.IsActive,
+                INSERTED.SessionVersion
+            WHERE Id = @Id
+              AND Role = 'owner';
         `);
 
     if (result.recordset.length === 0) {
-        throw createHttpError(404, "Không tìm thấy tài khoản Owner.");
+        const checkResult = await pool
+            .request()
+            .input("Id", sql.UniqueIdentifier, ownerId)
+            .query("SELECT Id, Role FROM dbo.Accounts WHERE Id = @Id");
+
+        if (checkResult.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy tài khoản Owner.");
+        }
+
+        throw createHttpError(400, "Chỉ được phép cập nhật trạng thái tài khoản Owner.");
     }
 
     const row = result.recordset[0];
@@ -156,7 +181,8 @@ const toggleOwnerActive = async (adminId, userRole, ownerId) => {
         id: row.Id,
         email: row.Email,
         fullName: row.FullName,
-        isActive: Boolean(row.IsActive)
+        isActive: Boolean(row.IsActive),
+        sessionVersion: Number(row.SessionVersion)
     };
 };
 
@@ -203,6 +229,6 @@ const listShops = async (userRole, { search = "" } = {}) => {
 module.exports = {
     getAdminOverview,
     listOwners,
-    toggleOwnerActive,
+    updateOwnerStatus,
     listShops
 };

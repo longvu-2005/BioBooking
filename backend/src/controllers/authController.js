@@ -276,10 +276,15 @@ const changePassword = async (req, res, next) => {
             });
         }
 
-        await authService.changeAccountPassword(req.user.id, { currentPassword, newPassword });
+        const data = await authService.changeAccountPassword(
+            req.user.id,
+            req.user.sessionVersion,
+            { currentPassword, newPassword }
+        );
         return res.status(200).json({
             success: true,
-            message: "Đổi mật khẩu thành công."
+            message: "Đổi mật khẩu thành công. Vui lòng đăng nhập lại.",
+            data
         });
     } catch (error) {
         return next(error);

@@ -16,7 +16,7 @@ import {
     getAdminOverview,
     getAdminOwners,
     getAdminShops,
-    toggleOwnerActive
+    updateOwnerStatus
 } from "../../services/adminService";
 import "./AdminDashboardPage.css";
 
@@ -77,7 +77,8 @@ function AdminDashboardPage() {
         setBusyId(owner.id);
         setErrorMessage("");
         try {
-            const res = await toggleOwnerActive(owner.id);
+            const targetActive = !owner.isActive;
+            const res = await updateOwnerStatus(owner.id, targetActive);
             const updated = res?.data?.owner;
             if (updated) {
                 setOwners((prev) =>

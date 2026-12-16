@@ -1,3 +1,52 @@
+const SAFE_APP_CODES = new Set([
+    "ACCOUNT_DISABLED",
+    "SERVICE_UNAVAILABLE",
+    "SESSION_CONFLICT",
+    "OTP_IN_PROGRESS"
+]);
+
+const ALLOWED_LEGACY_CLIENT_STATUSES = new Set([400, 401, 403, 404, 409, 429]);
+
+const hasDriverOrLibraryProps = (err) =>
+    Boolean(
+        err?.code ||
+        err?.errno ||
+        err?.sqlState ||
+        err?.number ||
+        err?.type ||
+        err?.response ||
+        err?.precedingErrors ||
+        err?.originalError
+    );
+
+const isControlledOperationalError = (err) => {
+    if (!err || typeof err !== "object") {
+        return false;
+    }
+
+    if (err.name !== "Error" || hasDriverOrLibraryProps(err)) {
+        return false;
+    }
+
+    const isAllowedStatus =
+        (Number.isInteger(err.statusCode) && err.statusCode >= 400 && err.statusCode <= 499) ||
+        err.statusCode === 503;
+
+    if (!isAllowedStatus) {
+        return false;
+    }
+
+    if (err.isOperational === true) {
+        return true;
+    }
+
+    if (ALLOWED_LEGACY_CLIENT_STATUSES.has(err.statusCode)) {
+        return true;
+    }
+
+    return err.statusCode === 503 && err.message === "Email service is not configured on the server.";
+};
+
 const notFoundHandler = (req, res) => {
     res.status(404).json({
         success: false,
@@ -8,17 +57,34 @@ const notFoundHandler = (req, res) => {
 const errorHandler = (err, req, res, next) => {
     console.error("Unhandled server error:", err);
 
-    const statusCode = err.statusCode || 500;
+    if (err?.type === "entity.parse.failed") {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid JSON payload."
+        });
+    }
+
+    if (!isControlledOperationalError(err)) {
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+
     const response = {
         success: false,
         message: err.message || "Internal server error"
     };
 
+    if (typeof err.appCode === "string" && SAFE_APP_CODES.has(err.appCode)) {
+        response.code = err.appCode;
+    }
+
     if (err.field) {
         response.field = err.field;
     }
 
-    res.status(statusCode).json(response);
+    return res.status(err.statusCode).json(response);
 };
 
 module.exports = { notFoundHandler, errorHandler };

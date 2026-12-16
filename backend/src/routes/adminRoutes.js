@@ -8,7 +8,7 @@ router.use(authenticate);
 
 router.get("/overview", adminController.getOverview);
 router.get("/owners", adminController.listOwners);
-router.patch("/owners/:id/toggle-active", adminController.toggleOwnerActive);
+router.patch("/owners/:id/status", adminController.updateOwnerStatus);
 router.get("/shops", adminController.listShops);
 
 module.exports = router;

@@ -23,12 +23,22 @@ const listOwners = async (req, res, next) => {
     }
 };
 
-const toggleOwnerActive = async (req, res, next) => {
+const updateOwnerStatus = async (req, res, next) => {
     try {
-        const owner = await adminService.toggleOwnerActive(
+        const { isActive } = req.body || {};
+        if (typeof isActive !== "boolean") {
+            return res.status(400).json({
+                success: false,
+                field: "isActive",
+                message: "Trạng thái isActive phải là giá trị boolean (true hoặc false)."
+            });
+        }
+
+        const owner = await adminService.updateOwnerStatus(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            isActive
         );
         return res.status(200).json({
             success: true,
@@ -54,6 +64,6 @@ const listShops = async (req, res, next) => {
 module.exports = {
     getOverview,
     listOwners,
-    toggleOwnerActive,
+    updateOwnerStatus,
     listShops
 };

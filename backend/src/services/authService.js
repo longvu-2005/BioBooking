@@ -14,13 +14,25 @@ const OTP_MAX_ATTEMPTS = 5;
 
 const otpStore = new Map();
 
-const createHttpError = (statusCode, message, field = null) => {
+const createHttpError = (statusCode, message, field = null, appCode = null) => {
     const error = new Error(message);
     error.statusCode = statusCode;
+    error.isOperational = true;
     if (field) {
         error.field = field;
     }
+    if (appCode) {
+        error.appCode = appCode;
+    }
     return error;
+};
+
+const extractSessionVersion = (account) => {
+    const version = Number(account?.SessionVersion);
+    if (!Number.isInteger(version) || version < 1) {
+        throw new Error("Invalid account session version.");
+    }
+    return version;
 };
 
 const formatAccountResponse = (account) => ({
@@ -170,6 +182,7 @@ const register = async ({ shopName, slug, email, password }) => {
                     INSERTED.FullName,
                     INSERTED.Role,
                     INSERTED.IsActive,
+                    INSERTED.SessionVersion,
                     INSERTED.CreatedAt
                 VALUES (@Email, @PasswordHash, @FullName)
             `);
@@ -202,7 +215,8 @@ const register = async ({ shopName, slug, email, password }) => {
         const token = signToken({
             id: createdAccount.Id,
             email: createdAccount.Email,
-            role: createdAccount.Role
+            role: createdAccount.Role,
+            sessionVersion: extractSessionVersion(createdAccount)
         });
 
         return {
@@ -249,6 +263,7 @@ const login = async ({ email, password }) => {
                 FullName,
                 Role,
                 IsActive,
+                SessionVersion,
                 CreatedAt
             FROM dbo.Accounts
             WHERE Email = @Email
@@ -261,7 +276,7 @@ const login = async ({ email, password }) => {
     const account = result.recordset[0];
 
     if (!account.IsActive) {
-        throw createHttpError(403, "Account is disabled.");
+        throw createHttpError(403, "Account is disabled.", null, "ACCOUNT_DISABLED");
     }
 
     if (!account.PasswordHash) {
@@ -278,7 +293,8 @@ const login = async ({ email, password }) => {
     const token = signToken({
         id: account.Id,
         email: account.Email,
-        role: account.Role
+        role: account.Role,
+        sessionVersion: extractSessionVersion(account)
     });
 
     return {
@@ -313,7 +329,7 @@ const getCurrentUser = async (accountId) => {
 
     const account = result.recordset[0];
     if (!account.IsActive) {
-        throw createHttpError(403, "Account is disabled.");
+        throw createHttpError(403, "Account is disabled.", null, "ACCOUNT_DISABLED");
     }
 
     const profile = await findProfileByAccountId(pool, account.Id);
@@ -350,7 +366,7 @@ const forgotPasswordOtp = async ({ email }) => {
 
     const account = result.recordset[0];
     if (!account.IsActive) {
-        throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", "email");
+        throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", "email", "ACCOUNT_DISABLED");
     }
 
     const otp = crypto.randomInt(100000, 1000000).toString();
@@ -390,28 +406,55 @@ const verifyResetOtp = async ({ email, otp }) => {
 
 const resetPasswordWithOtp = async ({ email, otp, newPassword }) => {
     const normalizedEmail = email.trim().toLowerCase();
-    const record = verifyStoredOtp(normalizedEmail, otp.trim());
+    const existingRecord = otpStore.get(normalizedEmail);
 
-    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    const pool = await getPool();
-
-    const updateResult = await pool
-        .request()
-        .input("Id", sql.UniqueIdentifier, record.accountId)
-        .input("PasswordHash", sql.NVarChar(255), passwordHash)
-        .query(`
-            UPDATE dbo.Accounts
-            SET PasswordHash = @PasswordHash
-            WHERE Id = @Id AND IsActive = 1
-        `);
-
-    if (updateResult.rowsAffected[0] === 0) {
-        throw createHttpError(404, "Không tìm thấy tài khoản hợp lệ để cập nhật mật khẩu.");
+    if (existingRecord?.isProcessing) {
+        throw createHttpError(409, "Yêu cầu đặt lại mật khẩu đang được xử lý. Vui lòng đợi.", "otp", "OTP_IN_PROGRESS");
     }
 
-    otpStore.delete(normalizedEmail);
+    const record = verifyStoredOtp(normalizedEmail, otp.trim());
+    record.isProcessing = true;
+    let otpConsumed = false;
 
-    return { updated: true };
+    try {
+        const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+        const pool = await getPool();
+
+        const updateResult = await pool
+            .request()
+            .input("Id", sql.UniqueIdentifier, record.accountId)
+            .input("PasswordHash", sql.NVarChar(255), passwordHash)
+            .query(`
+                UPDATE dbo.Accounts
+                SET
+                    PasswordHash = @PasswordHash,
+                    SessionVersion = SessionVersion + 1
+                WHERE Id = @Id
+                  AND IsActive = 1
+            `);
+
+        if (updateResult.rowsAffected[0] === 0) {
+            const checkResult = await pool
+                .request()
+                .input("Id", sql.UniqueIdentifier, record.accountId)
+                .query("SELECT Id, IsActive FROM dbo.Accounts WHERE Id = @Id");
+
+            if (checkResult.recordset.length > 0 && !checkResult.recordset[0].IsActive) {
+                throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", null, "ACCOUNT_DISABLED");
+            }
+
+            throw createHttpError(404, "Không tìm thấy tài khoản hợp lệ để cập nhật mật khẩu.");
+        }
+
+        otpStore.delete(normalizedEmail);
+        otpConsumed = true;
+
+        return { updated: true };
+    } finally {
+        if (!otpConsumed) {
+            record.isProcessing = false;
+        }
+    }
 };
 
 const verifyGoogleCredential = async (credential) => {
@@ -457,7 +500,7 @@ const googleLogin = async ({ credential }) => {
         .request()
         .input("GoogleId", sql.NVarChar(255), googleUser.googleId)
         .query(`
-            SELECT Id, Email, GoogleId, FullName, Role, IsActive, CreatedAt
+            SELECT Id, Email, GoogleId, FullName, Role, IsActive, SessionVersion, CreatedAt
             FROM dbo.Accounts
             WHERE GoogleId = @GoogleId
         `);
@@ -465,14 +508,14 @@ const googleLogin = async ({ credential }) => {
     if (byGoogleId.recordset.length > 0) {
         account = byGoogleId.recordset[0];
         if (!account.IsActive) {
-            throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.");
+            throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", null, "ACCOUNT_DISABLED");
         }
     } else {
         const byEmail = await pool
             .request()
             .input("Email", sql.NVarChar(255), googleUser.email)
             .query(`
-                SELECT Id, Email, GoogleId, FullName, Role, IsActive, CreatedAt
+                SELECT Id, Email, GoogleId, FullName, Role, IsActive, SessionVersion, CreatedAt
                 FROM dbo.Accounts
                 WHERE LOWER(Email) = @Email
             `);
@@ -480,7 +523,7 @@ const googleLogin = async ({ credential }) => {
         if (byEmail.recordset.length > 0) {
             account = byEmail.recordset[0];
             if (!account.IsActive) {
-                throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.");
+                throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", null, "ACCOUNT_DISABLED");
             }
 
             if (account.GoogleId && account.GoogleId !== googleUser.googleId) {
@@ -514,6 +557,7 @@ const googleLogin = async ({ credential }) => {
                             INSERTED.FullName,
                             INSERTED.Role,
                             INSERTED.IsActive,
+                            INSERTED.SessionVersion,
                             INSERTED.CreatedAt
                         VALUES (@Email, @GoogleId, @FullName)
                     `);
@@ -532,7 +576,8 @@ const googleLogin = async ({ credential }) => {
     const token = signToken({
         id: account.Id,
         email: account.Email,
-        role: account.Role
+        role: account.Role,
+        sessionVersion: extractSessionVersion(account)
     });
 
     return {
@@ -572,18 +617,30 @@ const updateAccountProfile = async (accountId, { fullName }) => {
     return formatAccountResponse(result.recordset[0]);
 };
 
-const changeAccountPassword = async (accountId, { currentPassword, newPassword }) => {
+const changeAccountPassword = async (accountId, expectedSessionVersion, { currentPassword, newPassword }) => {
+    if (!Number.isInteger(expectedSessionVersion) || expectedSessionVersion < 1) {
+        throw createHttpError(401, "Phiên đăng nhập không hợp lệ.");
+    }
+
     const pool = await getPool();
     const result = await pool
         .request()
         .input("Id", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id, PasswordHash, IsActive FROM dbo.Accounts WHERE Id = @Id");
+        .query("SELECT Id, PasswordHash, IsActive, SessionVersion FROM dbo.Accounts WHERE Id = @Id");
 
-    if (result.recordset.length === 0 || !result.recordset[0].IsActive) {
-        throw createHttpError(404, "Không tìm thấy tài khoản hợp lệ.");
+    if (result.recordset.length === 0) {
+        throw createHttpError(404, "Không tìm thấy tài khoản.");
     }
 
     const account = result.recordset[0];
+    if (!account.IsActive) {
+        throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", null, "ACCOUNT_DISABLED");
+    }
+
+    if (Number(account.SessionVersion) !== expectedSessionVersion) {
+        throw createHttpError(409, "Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.", null, "SESSION_CONFLICT");
+    }
+
     if (account.PasswordHash) {
         if (!currentPassword) {
             throw createHttpError(400, "Vui lòng nhập mật khẩu hiện tại.", "currentPassword");
@@ -595,13 +652,39 @@ const changeAccountPassword = async (accountId, { currentPassword, newPassword }
     }
 
     const nextHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    await pool
+    const updateResult = await pool
         .request()
         .input("Id", sql.UniqueIdentifier, accountId)
         .input("PasswordHash", sql.NVarChar(255), nextHash)
-        .query("UPDATE dbo.Accounts SET PasswordHash = @PasswordHash WHERE Id = @Id");
+        .input("ExpectedSessionVersion", sql.Int, expectedSessionVersion)
+        .query(`
+            UPDATE dbo.Accounts
+            SET
+                PasswordHash = @PasswordHash,
+                SessionVersion = SessionVersion + 1
+            WHERE Id = @Id
+              AND IsActive = 1
+              AND SessionVersion = @ExpectedSessionVersion
+        `);
 
-    return { updated: true };
+    if (updateResult.rowsAffected[0] === 0) {
+        const checkResult = await pool
+            .request()
+            .input("Id", sql.UniqueIdentifier, accountId)
+            .query("SELECT Id, IsActive, SessionVersion FROM dbo.Accounts WHERE Id = @Id");
+
+        if (checkResult.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy tài khoản.");
+        }
+
+        if (!checkResult.recordset[0].IsActive) {
+            throw createHttpError(403, "Tài khoản của bạn đã bị vô hiệu hóa.", null, "ACCOUNT_DISABLED");
+        }
+
+        throw createHttpError(409, "Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.", null, "SESSION_CONFLICT");
+    }
+
+    return { updated: true, requiresRelogin: true };
 };
 
 module.exports = {

@@ -10,8 +10,11 @@ export const getAdminOwners = async (params = {}, signal) => {
     return response.data;
 };
 
-export const toggleOwnerActive = async (ownerId) => {
-    const response = await api.patch(`/admin/owners/${ownerId}/toggle-active`);
+export const updateOwnerStatus = async (ownerId, isActive) => {
+    if (typeof isActive !== "boolean") {
+        throw new TypeError("isActive must be a boolean.");
+    }
+    const response = await api.patch(`/admin/owners/${ownerId}/status`, { isActive });
     return response.data;
 };
 

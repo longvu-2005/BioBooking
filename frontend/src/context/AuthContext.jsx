@@ -74,7 +74,11 @@ export function AuthProvider({ children }) {
                 }
             } catch (error) {
                 const status = error.response?.status;
-                if (isMounted && (status === 401 || status === 403 || status === 404)) {
+                const code = error.response?.data?.code;
+                if (
+                    isMounted &&
+                    (status === 401 || status === 404 || (status === 403 && code === "ACCOUNT_DISABLED"))
+                ) {
                     clearAuthSession();
                 }
             } finally {
