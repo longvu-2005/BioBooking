@@ -1,4 +1,5 @@
 import { FiAlertTriangle, FiCalendar, FiClock, FiImage, FiMapPin, FiPhone, FiShare2 } from "react-icons/fi";
+import DropSlot from "./DropSlot";
 import { getComponentDefinition } from "../registry/componentRegistry";
 import { formatCurrencyVnd, isNodeVisibleOnDevice, mergeResponsiveLayout, mergeResponsiveStyles } from "./styleUtils";
 
@@ -20,7 +21,8 @@ function ComponentRenderer({
     device = "desktop",
     mode = "builder",
     liveData = null,
-    renderChildren = null
+    renderChildren = null,
+    dnd = null
 }) {
     if (!node || typeof node !== "object") {
         return <UnknownComponentFallback type="InvalidNode" id="N/A" />;
@@ -114,7 +116,16 @@ function ComponentRenderer({
                         }}
                     >
                         {children.length > 0 ? (
-                            renderChildren ? renderChildren(children) : null
+                            renderChildren ? renderChildren(children, node.id) : null
+                        ) : mode === "builder" && dnd ? (
+                            <div className="wb-container-empty wb-container-empty--droppable">
+                                <DropSlot
+                                    containerId={node.id}
+                                    index={0}
+                                    dnd={dnd}
+                                    label={`Khối ${node.type} (${cols} cột) — Kéo component vào đây`}
+                                />
+                            </div>
                         ) : (
                             <div className="wb-container-empty">
                                 Khối {node.type} ({cols} cột) — Chưa có component con

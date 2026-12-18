@@ -19,7 +19,11 @@ function BuilderToolbar({
     onSaveDraft,
     isSaving,
     isLoadingPreview,
-    onBack
+    onBack,
+    canUndo = false,
+    canRedo = false,
+    onUndo,
+    onRedo
 }) {
     return (
         <header className="wb-toolbar">
@@ -84,16 +88,20 @@ function BuilderToolbar({
                     <button
                         type="button"
                         className="wb-tool-btn"
-                        disabled
-                        title="Hoàn tác (Chưa triển khai ở Group 3)"
+                        disabled={!canUndo || isPreviewMode}
+                        onClick={onUndo}
+                        aria-label="Hoàn tác"
+                        title={canUndo ? "Hoàn tác (Ctrl+Z)" : "Không có thao tác để hoàn tác"}
                     >
                         <FiRotateCcw />
                     </button>
                     <button
                         type="button"
                         className="wb-tool-btn"
-                        disabled
-                        title="Làm lại (Chưa triển khai ở Group 3)"
+                        disabled={!canRedo || isPreviewMode}
+                        onClick={onRedo}
+                        aria-label="Làm lại"
+                        title={canRedo ? "Làm lại (Ctrl+Shift+Z)" : "Không có thao tác để làm lại"}
                     >
                         <FiRotateCw />
                     </button>

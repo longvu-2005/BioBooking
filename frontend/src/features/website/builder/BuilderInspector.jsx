@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { FiSliders } from "react-icons/fi";
+import { useMemo, useState } from "react";
+import { FiArrowDown, FiArrowUp, FiCopy, FiCornerDownRight, FiSliders, FiTrash2 } from "react-icons/fi";
+import { listValidMoveTargets } from "../engine/documentTreeEngine";
 import { getComponentDefinition } from "../registry/componentRegistry";
 
 function PropertyTable({ data, emptyLabel }) {
@@ -22,8 +23,28 @@ function PropertyTable({ data, emptyLabel }) {
     );
 }
 
-function BuilderInspector({ selectedNode }) {
+function BuilderInspector({
+    document,
+    selectedNode,
+    onDeleteComponent,
+    onDuplicateComponent,
+    onDeleteSection,
+    onDuplicateSection,
+    onMoveComponentOffset,
+    onMoveSectionOffset,
+    onMoveComponentToTarget
+}) {
     const [activeTab, setActiveTab] = useState("content");
+    const [showMoveTargets, setShowMoveTargets] = useState(false);
+    const [insertPosition, setInsertPosition] = useState("end");
+
+    const selectedId = selectedNode?.id || null;
+    const isSelectedSection = selectedNode?.kind === "section";
+
+    const validTargets = useMemo(() => {
+        if (!document || !selectedId || isSelectedSection) return [];
+        return listValidMoveTargets(document, selectedId);
+    }, [document, selectedId, isSelectedSection]);
 
     if (!selectedNode || !selectedNode.node) {
         return (
@@ -44,13 +65,167 @@ function BuilderInspector({ selectedNode }) {
     return (
         <aside className="wb-right-inspector" aria-label="Inspector">
             <div className="wb-inspector-header">
-                <div className="wb-inspector-header__title">
-                    {isSection ? "Section" : def?.label || node.type}
+                <div className="wb-inspector-header__top">
+                    <div className="wb-inspector-header__title">
+                        {isSection ? "Section" : def?.label || node.type}
+                    </div>
+                    <div className="wb-inspector-header__actions">
+                        {isSection ? (
+                            <>
+                                {onDuplicateSection && (
+                                    <button
+                                        type="button"
+                                        className="wb-inspector-action-btn"
+                                        onClick={() => onDuplicateSection(id)}
+                                        title="Nhân bản Section này"
+                                    >
+                                        <FiCopy />
+                                        <span>Nhân bản</span>
+                                    </button>
+                                )}
+                                {onDeleteSection && (
+                                    <button
+                                        type="button"
+                                        className="wb-inspector-delete-btn"
+                                        onClick={() => onDeleteSection(id)}
+                                        title="Xóa Section này"
+                                    >
+                                        <FiTrash2 />
+                                        <span>Xóa</span>
+                                    </button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                {onDuplicateComponent && (
+                                    <button
+                                        type="button"
+                                        className="wb-inspector-action-btn"
+                                        onClick={() => onDuplicateComponent(id)}
+                                        title="Nhân bản component này"
+                                    >
+                                        <FiCopy />
+                                        <span>Nhân bản</span>
+                                    </button>
+                                )}
+                                {onDeleteComponent && (
+                                    <button
+                                        type="button"
+                                        className="wb-inspector-delete-btn"
+                                        onClick={() => onDeleteComponent(id)}
+                                        title="Xóa component này"
+                                    >
+                                        <FiTrash2 />
+                                        <span>Xóa</span>
+                                    </button>
+                                )}
+                            </>
+                        )}
+                    </div>
                 </div>
                 <div className="wb-inspector-header__meta">
                     <span>Type: <strong>{isSection ? "section" : node.type}</strong></span>
                     <span>ID: <code>#{id}</code></span>
                     <span>Parent Section: <code>{parentSectionId ? `#${parentSectionId}` : "Page Root"}</code></span>
+                </div>
+
+                <div className="wb-inspector-move-bar">
+                    <div className="wb-inspector-move-bar__row">
+                        {isSection && onMoveSectionOffset && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn"
+                                    onClick={() => onMoveSectionOffset(id, -1)}
+                                    title="Đưa Section lên (Alt+↑)"
+                                >
+                                    <FiArrowUp />
+                                    <span>Lên</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn"
+                                    onClick={() => onMoveSectionOffset(id, 1)}
+                                    title="Đưa Section xuống (Alt+↓)"
+                                >
+                                    <FiArrowDown />
+                                    <span>Xuống</span>
+                                </button>
+                            </>
+                        )}
+                        {!isSection && onMoveComponentOffset && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn"
+                                    onClick={() => onMoveComponentOffset(id, -1)}
+                                    title="Đưa Component lên (Alt+↑)"
+                                >
+                                    <FiArrowUp />
+                                    <span>Lên</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn"
+                                    onClick={() => onMoveComponentOffset(id, 1)}
+                                    title="Đưa Component xuống (Alt+↓)"
+                                >
+                                    <FiArrowDown />
+                                    <span>Xuống</span>
+                                </button>
+                            </>
+                        )}
+                        {!isSection && onMoveComponentToTarget && (
+                            <button
+                                type="button"
+                                className={`wb-inspector-action-btn ${showMoveTargets ? "is-active" : ""}`}
+                                onClick={() => setShowMoveTargets((v) => !v)}
+                                title="Chọn vùng chứa đích (hỗ trợ cảm ứng & bàn phím)"
+                            >
+                                <FiCornerDownRight />
+                                <span>Chuyển tới...</span>
+                            </button>
+                        )}
+                    </div>
+
+                    {!isSection && showMoveTargets && onMoveComponentToTarget && (
+                        <div className="wb-move-targets-panel">
+                            <div className="wb-move-targets-panel__pos">
+                                <label htmlFor="wb-insert-pos">Vị trí chèn:</label>
+                                <select
+                                    id="wb-insert-pos"
+                                    value={insertPosition}
+                                    onChange={(e) => setInsertPosition(e.target.value)}
+                                >
+                                    <option value="end">Cuối vùng chứa</option>
+                                    <option value="start">Đầu vùng chứa</option>
+                                </select>
+                            </div>
+                            {validTargets.length === 0 ? (
+                                <div className="wb-inspector-empty-sub">Không có vùng chứa đích hợp lệ.</div>
+                            ) : (
+                                <div className="wb-move-targets-list">
+                                    {validTargets.map((target) => (
+                                        <button
+                                            key={target.containerId}
+                                            type="button"
+                                            className="wb-move-target-item"
+                                            onClick={() => {
+                                                const idx = insertPosition === "start" ? 0 : target.childCount;
+                                                onMoveComponentToTarget(id, target.containerId, idx);
+                                                setShowMoveTargets(false);
+                                            }}
+                                        >
+                                            <span>{target.label}</span>
+                                            {target.isCurrentParent && (
+                                                <span className="wb-move-target-item__badge">Hiện tại</span>
+                                            )}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
 

@@ -405,3 +405,179 @@
     color: var(--color-text-muted);
     line-height: 1.5;
 }
+
+/* Phase 13 Group 1 - Drag & Drop Indicators */
+.wb-section__item,
+.wb-child-slot-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+}
+
+.wb-block-wrapper.is-dragging {
+    opacity: 0.45;
+    border-style: dashed;
+}
+
+.wb-block-wrapper__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.wb-block-wrapper__drag-icon {
+    font-size: 12px;
+    color: var(--color-text-muted);
+    cursor: grab;
+}
+
+.wb-block-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.wb-block-wrapper:hover .wb-block-delete-btn,
+.wb-block-wrapper.is-selected .wb-block-delete-btn {
+    opacity: 1;
+}
+
+.wb-block-delete-btn:hover {
+    color: var(--color-danger);
+    background: var(--color-danger-bg);
+}
+
+.wb-drop-slot {
+    min-height: 10px;
+    border-radius: 8px;
+    transition: all 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.wb-drop-slot.is-ready {
+    min-height: 14px;
+    border: 1px dashed #d8b4fe;
+    background: rgba(245, 243, 255, 0.55);
+}
+
+.wb-drop-slot.is-valid-target {
+    min-height: 36px;
+    border: 2px dashed var(--color-primary);
+    background: #ede9fe;
+    color: var(--color-primary);
+}
+
+.wb-drop-slot.is-invalid-target {
+    min-height: 36px;
+    border: 2px dashed var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+}
+
+.wb-drop-slot--empty-box {
+    min-height: 64px;
+    padding: 12px;
+    border: 1px dashed #d8b4fe;
+    background: #faf5ff;
+    color: #7e22ce;
+    width: 100%;
+}
+
+.wb-container-empty--droppable {
+    padding: 0;
+    border: none;
+}
+
+/* Phase 13 Group 2 - Section Reorder & Duplicate Actions */
+.wb-renderer__section-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-section.is-dragging {
+    opacity: 0.45;
+    border-style: dashed;
+}
+
+.wb-section__header {
+    cursor: grab;
+}
+
+.wb-section__badge {
+    gap: 6px;
+}
+
+.wb-section__drag-icon {
+    font-size: 11px;
+}
+
+.wb-section__actions,
+.wb-block-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.wb-icon-action-btn,
+.wb-block-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: #ffffff;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.wb-icon-action-btn:hover:not(:disabled),
+.wb-block-action-btn:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.wb-icon-action-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.wb-icon-action-btn--danger:hover:not(:disabled) {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+}
+
+.wb-block-action-btn {
+    opacity: 0;
+    border-color: transparent;
+    background: transparent;
+}
+
+.wb-block-wrapper:hover .wb-block-action-btn,
+.wb-block-wrapper.is-selected .wb-block-action-btn {
+    opacity: 1;
+}
+
+/* Phase 13 Group 4 - Touch & Keyboard Accessibility */
+@media (hover: none), (pointer: coarse) {
+    .wb-block-action-btn,
+    .wb-block-delete-btn {
+        opacity: 1;
+    }
+}

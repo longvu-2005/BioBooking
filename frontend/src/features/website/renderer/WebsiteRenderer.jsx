@@ -1,4 +1,5 @@
 import EmptyCanvas from "./EmptyCanvas";
+import SectionDropSlot from "./SectionDropSlot";
 import SectionRenderer from "./SectionRenderer";
 import "./WebsiteRenderer.css";
 
@@ -8,7 +9,8 @@ function WebsiteRenderer({
     mode = "builder",
     selectedNodeId = null,
     onSelectNode = null,
-    liveData = null
+    liveData = null,
+    dnd = null
 }) {
     const sections = Array.isArray(document?.sections) ? document.sections : [];
 
@@ -19,17 +21,22 @@ function WebsiteRenderer({
     return (
         <div className={`wb-renderer wb-renderer--${mode} wb-renderer--${device}`}>
             {sections.map((section, idx) => (
-                <SectionRenderer
-                    key={section?.id || `section_${idx}`}
-                    section={section}
-                    index={idx}
-                    device={device}
-                    mode={mode}
-                    selectedNodeId={selectedNodeId}
-                    onSelectNode={onSelectNode}
-                    liveData={liveData}
-                />
+                <div key={section?.id || `section_wrap_${idx}`} className="wb-renderer__section-wrap">
+                    {mode === "builder" && dnd && <SectionDropSlot index={idx} dnd={dnd} />}
+                    <SectionRenderer
+                        section={section}
+                        index={idx}
+                        totalSections={sections.length}
+                        device={device}
+                        mode={mode}
+                        selectedNodeId={selectedNodeId}
+                        onSelectNode={onSelectNode}
+                        liveData={liveData}
+                        dnd={dnd}
+                    />
+                </div>
             ))}
+            {mode === "builder" && dnd && <SectionDropSlot index={sections.length} dnd={dnd} />}
         </div>
     );
 }

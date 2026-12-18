@@ -1,7 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiCheckCircle, FiRefreshCw } from "react-icons/fi";
 import { getPageById, getPagePreview, savePageDraft } from "../../../services/websiteService";
+import {
+    addEmptySection,
+    canDropIntoTarget,
+    duplicateComponentById,
+    duplicateSectionById,
+    insertComponentAt,
+    moveComponentByOffset,
+    moveComponentTo,
+    moveSectionByOffset,
+    moveSectionTo,
+    removeComponentById,
+    removeSectionById,
+    resolveSelectedNode
+} from "../engine/documentTreeEngine";
+import {
+    canRedo as canRedoHistory,
+    canUndo as canUndoHistory,
+    createHistoryState,
+    pushHistoryState,
+    redoHistory,
+    undoHistory
+} from "../engine/historyEngine";
 import BuilderCanvas from "./BuilderCanvas";
 import BuilderInspector from "./BuilderInspector";
 import BuilderLeftSidebar from "./BuilderLeftSidebar";
@@ -13,7 +35,8 @@ function WebsiteBuilderPage() {
     const navigate = useNavigate();
 
     const [page, setPage] = useState(null);
-    const [draftJson, setDraftJson] = useState(null);
+    const [history, setHistory] = useState(() => createHistoryState(null));
+    const draftJson = history.present;
     const [device, setDevice] = useState("desktop");
     const [selectedNode, setSelectedNode] = useState(null);
 
@@ -27,6 +50,9 @@ function WebsiteBuilderPage() {
     const [isPreviewMode, setIsPreviewMode] = useState(false);
     const [isLoadingPreview, setIsLoadingPreview] = useState(false);
     const [liveData, setLiveData] = useState(null);
+
+    const [activeDrag, setActiveDrag] = useState(null);
+    const [dropTarget, setDropTarget] = useState(null);
 
     const triggerReload = useCallback(() => {
         setIsLoading(true);
@@ -46,7 +72,7 @@ function WebsiteBuilderPage() {
                 if (!active) return;
                 const loadedPage = res?.data?.page || null;
                 setPage(loadedPage);
-                setDraftJson(loadedPage?.draftJson || null);
+                setHistory(createHistoryState(loadedPage?.draftJson || null));
                 setSelectedNode(null);
             } catch (err) {
                 if (!active || err.name === "CanceledError" || err.code === "ERR_CANCELED") return;
@@ -124,9 +150,6 @@ function WebsiteBuilderPage() {
                     services: previewData.services || [],
                     availabilities: previewData.availabilities || []
                 });
-                if (previewData.page?.draftJson) {
-                    setDraftJson(previewData.page.draftJson);
-                }
             }
             setSelectedNode(null);
             setIsPreviewMode(true);
@@ -136,6 +159,389 @@ function WebsiteBuilderPage() {
             setIsLoadingPreview(false);
         }
     };
+
+    const handleStartDragPalette = useCallback((componentType) => {
+        setActionError("");
+        setActionSuccess("");
+        setActiveDrag({ source: "palette", componentType });
+        setDropTarget(null);
+    }, []);
+
+    const handleStartDragCanvas = useCallback((nodeId) => {
+        setActionError("");
+        setActionSuccess("");
+        setActiveDrag({ source: "canvas", nodeId });
+        setDropTarget(null);
+    }, []);
+
+    const handleEndDrag = useCallback(() => {
+        setActiveDrag(null);
+        setDropTarget(null);
+    }, []);
+
+    const handleHoverDropSlot = useCallback(
+        (containerId, index) => {
+            if (!activeDrag || !draftJson) return;
+            const check = canDropIntoTarget(draftJson, activeDrag, containerId);
+            setDropTarget({
+                containerId,
+                index,
+                allowed: check.allowed,
+                reason: check.reason || ""
+            });
+        },
+        [activeDrag, draftJson]
+    );
+
+    const handleDropAtSlot = useCallback(
+        (containerId, index) => {
+            if (!activeDrag || !draftJson) return;
+
+            let result;
+            if (activeDrag.source === "palette") {
+                result = insertComponentAt(draftJson, activeDrag.componentType, containerId, index);
+            } else {
+                result = moveComponentTo(draftJson, activeDrag.nodeId, containerId, index);
+            }
+
+            setActiveDrag(null);
+            setDropTarget(null);
+
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể thả component vào vị trí này.");
+                return;
+            }
+
+            if (result.noOp) return;
+
+            const isPaletteInsert = activeDrag.source === "palette";
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            if (isPaletteInsert) {
+                setSelectedNode(resolveSelectedNode(result.document, result.insertedNode?.id));
+            } else {
+                setSelectedNode((prev) => {
+                    if (prev?.id) {
+                        return resolveSelectedNode(result.document, prev.id);
+                    }
+                    return resolveSelectedNode(result.document, result.movedNode?.id);
+                });
+            }
+        },
+        [activeDrag, draftJson]
+    );
+
+    const handleDeleteComponent = useCallback(
+        (nodeId) => {
+            if (!draftJson) return;
+            const result = removeComponentById(draftJson, nodeId);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể xóa component.");
+                return;
+            }
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id));
+        },
+        [draftJson]
+    );
+
+    const handleAddSection = useCallback(() => {
+        if (!draftJson) return;
+        const result = addEmptySection(draftJson);
+        if (!result.ok) {
+            setActionError(result.reason || "Không thể thêm Section mới.");
+            return;
+        }
+        setHistory((prev) => pushHistoryState(prev, result.document));
+        setActionError("");
+        setActionSuccess("");
+        if (result.addedSection) {
+            setSelectedNode(resolveSelectedNode(result.document, result.addedSection.id));
+        }
+    }, [draftJson]);
+
+    const handleStartDragSection = useCallback((sectionId) => {
+        setActionError("");
+        setActionSuccess("");
+        setActiveDrag({ source: "section", sectionId });
+        setDropTarget(null);
+    }, []);
+
+    const handleHoverSectionDrop = useCallback(
+        (index) => {
+            if (!activeDrag || activeDrag.source !== "section") return;
+            setDropTarget({ kind: "section", index });
+        },
+        [activeDrag]
+    );
+
+    const handleMoveSection = useCallback(
+        (sectionId, targetIndex) => {
+            if (!draftJson) return;
+            const result = moveSectionTo(draftJson, sectionId, targetIndex);
+            setActiveDrag(null);
+            setDropTarget(null);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể di chuyển Section.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) =>
+                prev?.id
+                    ? resolveSelectedNode(result.document, prev.id)
+                    : resolveSelectedNode(result.document, sectionId)
+            );
+        },
+        [draftJson]
+    );
+
+    const handleDropSectionAt = useCallback(
+        (index) => {
+            if (!activeDrag || activeDrag.source !== "section") return;
+            handleMoveSection(activeDrag.sectionId, index);
+        },
+        [activeDrag, handleMoveSection]
+    );
+
+    const handleDuplicateSection = useCallback(
+        (sectionId) => {
+            if (!draftJson) return;
+            const result = duplicateSectionById(draftJson, sectionId);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể nhân bản Section.");
+                return;
+            }
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            if (result.duplicatedSection) {
+                setSelectedNode(resolveSelectedNode(result.document, result.duplicatedSection.id));
+            }
+        },
+        [draftJson]
+    );
+
+    const handleDeleteSection = useCallback(
+        (sectionId) => {
+            if (!draftJson) return;
+            const result = removeSectionById(draftJson, sectionId);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể xóa Section.");
+                return;
+            }
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id));
+        },
+        [draftJson]
+    );
+
+    const handleDuplicateComponent = useCallback(
+        (nodeId) => {
+            if (!draftJson) return;
+            const result = duplicateComponentById(draftJson, nodeId);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể nhân bản component.");
+                return;
+            }
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            if (result.duplicatedNode) {
+                setSelectedNode(resolveSelectedNode(result.document, result.duplicatedNode.id));
+            }
+        },
+        [draftJson]
+    );
+
+    const handleMoveComponentOffset = useCallback(
+        (nodeId, offset) => {
+            if (!draftJson) return;
+            const result = moveComponentByOffset(draftJson, nodeId, offset);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể di chuyển component.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) =>
+                prev?.id
+                    ? resolveSelectedNode(result.document, prev.id)
+                    : resolveSelectedNode(result.document, nodeId)
+            );
+        },
+        [draftJson]
+    );
+
+    const handleMoveComponentToTarget = useCallback(
+        (nodeId, targetContainerId, targetIndex) => {
+            if (!draftJson) return;
+            const result = moveComponentTo(draftJson, nodeId, targetContainerId, targetIndex);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể di chuyển component tới vùng chứa này.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) =>
+                prev?.id
+                    ? resolveSelectedNode(result.document, prev.id)
+                    : resolveSelectedNode(result.document, nodeId)
+            );
+        },
+        [draftJson]
+    );
+
+    const handleMoveSectionOffset = useCallback(
+        (sectionId, offset) => {
+            if (!draftJson) return;
+            const result = moveSectionByOffset(draftJson, sectionId, offset);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể di chuyển Section.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) =>
+                prev?.id
+                    ? resolveSelectedNode(result.document, prev.id)
+                    : resolveSelectedNode(result.document, sectionId)
+            );
+        },
+        [draftJson]
+    );
+
+    const canUndo = canUndoHistory(history);
+    const canRedo = canRedoHistory(history);
+
+    const handleUndo = useCallback(() => {
+        const res = undoHistory(history);
+        if (!res.ok) return;
+        setHistory(res.history);
+        setActionError("");
+        setActionSuccess("");
+        setSelectedNode((prev) => resolveSelectedNode(res.history.present, prev?.id));
+    }, [history]);
+
+    const handleRedo = useCallback(() => {
+        const res = redoHistory(history);
+        if (!res.ok) return;
+        setHistory(res.history);
+        setActionError("");
+        setActionSuccess("");
+        setSelectedNode((prev) => resolveSelectedNode(res.history.present, prev?.id));
+    }, [history]);
+
+    useEffect(() => {
+        if (isLoading || loadError || isPreviewMode) return undefined;
+
+        const handleKeyDown = (e) => {
+            const target = e.target;
+            if (
+                target &&
+                (target.tagName === "INPUT" ||
+                    target.tagName === "TEXTAREA" ||
+                    target.tagName === "SELECT" ||
+                    target.isContentEditable)
+            ) {
+                return;
+            }
+
+            if (e.altKey && !e.ctrlKey && !e.metaKey) {
+                if (!selectedNode?.id) return;
+                if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    if (selectedNode.kind === "section") {
+                        handleMoveSectionOffset(selectedNode.id, -1);
+                    } else {
+                        handleMoveComponentOffset(selectedNode.id, -1);
+                    }
+                    return;
+                }
+                if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    if (selectedNode.kind === "section") {
+                        handleMoveSectionOffset(selectedNode.id, 1);
+                    } else {
+                        handleMoveComponentOffset(selectedNode.id, 1);
+                    }
+                    return;
+                }
+            }
+
+            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+            const key = e.key.toLowerCase();
+            if (key === "z" && !e.shiftKey) {
+                e.preventDefault();
+                handleUndo();
+            } else if ((key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey)) {
+                e.preventDefault();
+                handleRedo();
+            }
+        };
+
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [
+        isLoading,
+        loadError,
+        isPreviewMode,
+        selectedNode,
+        handleUndo,
+        handleRedo,
+        handleMoveComponentOffset,
+        handleMoveSectionOffset
+    ]);
+
+    const dndContextValue = useMemo(
+        () => ({
+            activeDrag,
+            dropTarget,
+            onStartDragCanvas: handleStartDragCanvas,
+            onStartDragSection: handleStartDragSection,
+            onEndDrag: handleEndDrag,
+            onHoverDropSlot: handleHoverDropSlot,
+            onDropAtSlot: handleDropAtSlot,
+            onHoverSectionDrop: handleHoverSectionDrop,
+            onDropSectionAt: handleDropSectionAt,
+            onMoveSection: handleMoveSection,
+            onDuplicateSection: handleDuplicateSection,
+            onDeleteSection: handleDeleteSection,
+            onDeleteComponent: handleDeleteComponent,
+            onDuplicateComponent: handleDuplicateComponent,
+            onMoveComponentOffset: handleMoveComponentOffset
+        }),
+        [
+            activeDrag,
+            dropTarget,
+            handleStartDragCanvas,
+            handleStartDragSection,
+            handleEndDrag,
+            handleHoverDropSlot,
+            handleDropAtSlot,
+            handleHoverSectionDrop,
+            handleDropSectionAt,
+            handleMoveSection,
+            handleDuplicateSection,
+            handleDeleteSection,
+            handleDeleteComponent,
+            handleDuplicateComponent,
+            handleMoveComponentOffset
+        ]
+    );
 
     if (isLoading) {
         return (
@@ -181,6 +587,10 @@ function WebsiteBuilderPage() {
                 isSaving={isSaving}
                 isLoadingPreview={isLoadingPreview}
                 onBack={() => navigate("/dashboard/website/pages")}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
             />
 
             {(actionError || actionSuccess) && (
@@ -201,6 +611,8 @@ function WebsiteBuilderPage() {
                         document={draftJson}
                         selectedNodeId={selectedNode?.id || null}
                         onSelectNode={setSelectedNode}
+                        onStartDragPalette={handleStartDragPalette}
+                        onEndDrag={handleEndDrag}
                     />
                 )}
 
@@ -211,9 +623,23 @@ function WebsiteBuilderPage() {
                     selectedNodeId={selectedNode?.id || null}
                     onSelectNode={setSelectedNode}
                     liveData={liveData}
+                    dnd={dndContextValue}
+                    onAddSection={handleAddSection}
                 />
 
-                {!isPreviewMode && <BuilderInspector selectedNode={selectedNode} />}
+                {!isPreviewMode && (
+                    <BuilderInspector
+                        document={draftJson}
+                        selectedNode={selectedNode}
+                        onDeleteComponent={handleDeleteComponent}
+                        onDuplicateComponent={handleDuplicateComponent}
+                        onDeleteSection={handleDeleteSection}
+                        onDuplicateSection={handleDuplicateSection}
+                        onMoveComponentOffset={handleMoveComponentOffset}
+                        onMoveSectionOffset={handleMoveSectionOffset}
+                        onMoveComponentToTarget={handleMoveComponentToTarget}
+                    />
+                )}
             </div>
         </div>
     );

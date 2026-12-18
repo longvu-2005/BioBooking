@@ -501,11 +501,30 @@
 }
 
 @media (max-width: 1080px) {
+    .wb-builder-shell {
+        height: auto;
+        min-height: 100vh;
+        overflow-x: hidden;
+        overflow-y: visible;
+    }
     .wb-builder-workspace {
         grid-template-columns: 240px minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .wb-left-sidebar {
+        grid-column: 1;
+        grid-row: 1 / 3;
+    }
+    .wb-canvas-area {
+        grid-column: 2;
+        grid-row: 1;
     }
     .wb-right-inspector {
-        display: none;
+        display: flex;
+        grid-column: 2;
+        grid-row: 2;
+        border-left: none;
+        border-top: 1px solid var(--color-border);
     }
 }
 
@@ -513,19 +532,178 @@
     .wb-builder-shell {
         height: auto;
         min-height: 100vh;
-        overflow: visible;
+        overflow-x: hidden;
+        overflow-y: visible;
     }
     .wb-builder-workspace {
         grid-template-columns: 1fr;
+        grid-template-rows: auto;
     }
     .wb-left-sidebar {
+        grid-column: 1;
+        grid-row: auto;
         border-right: none;
         border-bottom: 1px solid var(--color-border);
         max-height: 320px;
     }
+    .wb-canvas-area {
+        grid-column: 1;
+        grid-row: auto;
+    }
     .wb-right-inspector {
+        grid-column: 1;
+        grid-row: auto;
         display: flex;
         border-left: none;
         border-top: 1px solid var(--color-border);
     }
+}
+
+/* Phase 13 Group 1 - Inspector Delete & Add Section */
+.wb-inspector-header__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wb-inspector-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wb-inspector-delete-btn:hover {
+    background: #fee2e2;
+}
+
+.wb-canvas-add-section {
+    margin-top: 16px;
+    display: flex;
+    justify-content: center;
+}
+
+.wb-element-card[draggable="true"] {
+    cursor: grab;
+}
+
+.wb-element-card[draggable="true"]:active {
+    cursor: grabbing;
+}
+
+.wb-inspector-header__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.wb-inspector-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-border);
+    background: #ffffff;
+    color: var(--color-text);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wb-inspector-action-btn:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+/* Phase 13 Group 4 - Inspector Move Bar & Touch Target Picker */
+.wb-inspector-move-bar {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-inspector-move-bar__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.wb-inspector-action-btn.is-active {
+    background: var(--color-primary-soft);
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.wb-move-targets-panel {
+    padding: 8px;
+    border-radius: 8px;
+    background: #f9fafb;
+    border: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-move-targets-panel__pos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--color-text-heading);
+}
+
+.wb-move-targets-panel__pos select {
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    font-size: 11px;
+}
+
+.wb-move-targets-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.wb-move-target-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: #ffffff;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.wb-move-target-item:hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+}
+
+.wb-move-target-item__badge {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #e5e7eb;
+    color: #374151;
 }

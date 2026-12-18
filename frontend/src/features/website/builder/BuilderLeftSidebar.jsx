@@ -46,7 +46,13 @@ function LayerTreeNode({
     );
 }
 
-function BuilderLeftSidebar({ document, selectedNodeId, onSelectNode }) {
+function BuilderLeftSidebar({
+    document,
+    selectedNodeId,
+    onSelectNode,
+    onStartDragPalette,
+    onEndDrag
+}) {
     const [activeTab, setActiveTab] = useState("elements");
     const [elementNotice, setElementNotice] = useState("");
 
@@ -90,6 +96,11 @@ function BuilderLeftSidebar({ document, selectedNodeId, onSelectNode }) {
             <div className="wb-panel-body">
                 {activeTab === "elements" && (
                     <div className="wb-elements-pane">
+                        <div className="wb-info-banner">
+                            <FiInfo />
+                            <span>Kéo component từ danh sách bên dưới và thả vào Section hoặc Columns/Grid trên Canvas.</span>
+                        </div>
+
                         {elementNotice && (
                             <div className="wb-info-banner">
                                 <FiInfo />
@@ -101,15 +112,30 @@ function BuilderLeftSidebar({ document, selectedNodeId, onSelectNode }) {
                             {COMPONENT_LIST.map((item) => {
                                 const Icon = item.icon;
                                 return (
-                                    <button
+                                    <div
                                         key={item.type}
-                                        type="button"
                                         className="wb-element-card"
+                                        draggable
+                                        onDragStart={(e) => {
+                                            e.dataTransfer.effectAllowed = "copy";
+                                            e.dataTransfer.setData(
+                                                "application/x-longbio-dnd",
+                                                JSON.stringify({ source: "palette", componentType: item.type })
+                                            );
+                                            if (onStartDragPalette) {
+                                                onStartDragPalette(item.type);
+                                            }
+                                        }}
+                                        onDragEnd={() => {
+                                            if (onEndDrag) onEndDrag();
+                                        }}
                                         onClick={() =>
                                             setElementNotice(
-                                                `Đã chọn "${item.label}" (${item.type}). Thao tác kéo thả/thêm vào Canvas sẽ được hỗ trợ ở Phase 13.`
+                                                `Kéo "${item.label}" (${item.type}) và thả vào vùng Drop Indicator trên Canvas để thêm.`
                                             )
                                         }
+                                        role="button"
+                                        tabIndex={0}
                                     >
                                         <span className="wb-element-card__icon">
                                             <Icon />
@@ -118,7 +144,7 @@ function BuilderLeftSidebar({ document, selectedNodeId, onSelectNode }) {
                                             <div className="wb-element-card__title">{item.label}</div>
                                             <div className="wb-element-card__desc">{item.description}</div>
                                         </div>
-                                    </button>
+                                    </div>
                                 );
                             })}
                         </div>

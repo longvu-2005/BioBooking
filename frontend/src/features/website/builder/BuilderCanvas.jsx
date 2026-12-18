@@ -1,3 +1,4 @@
+import { FiPlus } from "react-icons/fi";
 import WebsiteRenderer from "../renderer/WebsiteRenderer";
 
 function BuilderCanvas({
@@ -6,7 +7,9 @@ function BuilderCanvas({
     isPreviewMode,
     selectedNodeId,
     onSelectNode,
-    liveData
+    liveData,
+    dnd,
+    onAddSection
 }) {
     return (
         <main
@@ -35,7 +38,23 @@ function BuilderCanvas({
                     selectedNodeId={selectedNodeId}
                     onSelectNode={onSelectNode}
                     liveData={liveData}
+                    dnd={isPreviewMode ? null : dnd}
                 />
+
+                {!isPreviewMode && onAddSection && (
+                    <div className="wb-canvas-add-section">
+                        <button
+                            type="button"
+                            className="wb-btn-secondary wb-btn-sm"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onAddSection();
+                            }}
+                        >
+                            <FiPlus /> Thêm Section mới
+                        </button>
+                    </div>
+                )}
             </div>
         </main>
     );
