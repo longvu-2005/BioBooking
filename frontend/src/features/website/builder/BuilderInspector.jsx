@@ -2,6 +2,10 @@ import { useMemo, useState } from "react";
 import { FiArrowDown, FiArrowUp, FiCopy, FiCornerDownRight, FiSliders, FiTrash2 } from "react-icons/fi";
 import { listValidMoveTargets } from "../engine/documentTreeEngine";
 import { getComponentDefinition } from "../registry/componentRegistry";
+import AdvancedInspector from "./AdvancedInspector";
+import LayoutInspector from "./LayoutInspector";
+import SpacingDimensionsBorderInspector from "./SpacingDimensionsBorderInspector";
+import TypographyColorInspector from "./TypographyColorInspector";
 
 function PropertyTable({ data, emptyLabel }) {
     const entries = Object.entries(data || {});
@@ -26,6 +30,9 @@ function PropertyTable({ data, emptyLabel }) {
 function BuilderInspector({
     document,
     selectedNode,
+    device = "desktop",
+    onUpdateStyleProperty,
+    onResetStyleProperty,
     onDeleteComponent,
     onDuplicateComponent,
     onDeleteSection,
@@ -245,10 +252,6 @@ function BuilderInspector({
             </div>
 
             <div className="wb-panel-body">
-                <div className="wb-inspector-notice">
-                    Chế độ xem thông tin (Inspector Foundation). Chỉnh sửa thuộc tính trực tiếp sẽ mở khóa ở giai đoạn tiếp theo.
-                </div>
-
                 {activeTab === "content" && (
                     <div className="wb-inspector-section">
                         <h5>Thuộc tính nội dung (props)</h5>
@@ -264,28 +267,75 @@ function BuilderInspector({
 
                 {activeTab === "style" && (
                     <div className="wb-inspector-section">
-                        <h5>Thuộc tính hiển thị (styles)</h5>
-                        <PropertyTable data={node.styles} emptyLabel="Chưa cấu hình styles riêng." />
+                        <div className="wb-style-inspector">
+                            <div className="wb-style-device-banner">
+                                Đang chỉnh cho thiết bị: <strong>{device.toUpperCase()}</strong>
+                            </div>
+                            <TypographyColorInspector
+                                node={node}
+                                nodeKind={kind}
+                                device={device}
+                                theme={document?.theme}
+                                onUpdateStyle={(propKey, value) =>
+                                    onUpdateStyleProperty && onUpdateStyleProperty(id, propKey, value)
+                                }
+                                onResetStyle={(propKey) =>
+                                    onResetStyleProperty && onResetStyleProperty(id, propKey)
+                                }
+                            />
+                            <SpacingDimensionsBorderInspector
+                                node={node}
+                                nodeKind={kind}
+                                device={device}
+                                theme={document?.theme}
+                                onUpdateStyle={(propKey, value) =>
+                                    onUpdateStyleProperty && onUpdateStyleProperty(id, propKey, value)
+                                }
+                                onResetStyle={(propKey) =>
+                                    onResetStyleProperty && onResetStyleProperty(id, propKey)
+                                }
+                            />
+                        </div>
                     </div>
                 )}
 
                 {activeTab === "layout" && (
                     <div className="wb-inspector-section">
-                        <h5>Cấu hình bố cục (layout)</h5>
-                        <PropertyTable data={node.layout} emptyLabel="Sử dụng bố cục mặc định." />
+                        <LayoutInspector
+                            node={node}
+                            nodeKind={kind}
+                            device={device}
+                            onUpdateStyle={(propKey, value) =>
+                                onUpdateStyleProperty && onUpdateStyleProperty(id, propKey, value)
+                            }
+                            onResetStyle={(propKey) =>
+                                onResetStyleProperty && onResetStyleProperty(id, propKey)
+                            }
+                        />
                     </div>
                 )}
 
                 {activeTab === "advanced" && (
                     <div className="wb-inspector-section">
-                        <h5>Thông số kỹ thuật & Responsive</h5>
+                        <AdvancedInspector
+                            node={node}
+                            nodeKind={kind}
+                            device={device}
+                            onUpdateStyle={(propKey, value) =>
+                                onUpdateStyleProperty && onUpdateStyleProperty(id, propKey, value)
+                            }
+                            onResetStyle={(propKey) =>
+                                onResetStyleProperty && onResetStyleProperty(id, propKey)
+                            }
+                        />
+                        <h5 style={{ marginTop: "14px" }}>Thông số kỹ thuật & Responsive</h5>
                         <PropertyTable
                             data={{
                                 category: isSection ? "section" : def?.category || "unknown",
                                 allowChildren: isSection ? true : Boolean(def?.allowChildren),
                                 allowedParents: isSection ? "Page Root" : (def?.allowedParents || []).join(", "),
                                 responsiveProps: isSection
-                                    ? "paddingTop, paddingRight, paddingBottom, paddingLeft, gap, direction, backgroundColor"
+                                    ? "paddingTop, paddingRight, paddingBottom, paddingLeft, gap, columns, direction, backgroundColor"
                                     : (def?.responsiveProperties || []).join(", "),
                                 visibility: node.visibility || { desktop: true, tablet: true, mobile: true }
                             }}

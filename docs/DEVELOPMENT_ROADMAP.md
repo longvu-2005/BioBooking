@@ -67,3 +67,18 @@
   - Browser E2E tests for `PublicBioPage` and `BookingsPage` have not been executed.
   - HTTP E2E tests through live Express routes for Phase 11 have not been executed.
   - Email/notification flows and features outside Phase 11 scope were not part of this phase.
+
+---
+
+### Phase 14 – Design System & Inspector
+- **Status:** COMPLETED
+- **Documentation:** `docs/PHASE_14_DESIGN_SYSTEM_DOCUMENTATION.md`
+- **Summary by Group:**
+  - **Group 1 – Design System Foundation & Style Property Engine:** Established 38-property metadata-driven `STYLE_PROPERTY_REGISTRY` across 8 categories, immutable `styleUpdateEngine.js`, `styleUtils.js` responsive/CSS mapping (`resolveGridAndGapStyles`, `mergeResponsiveStyles`, `mergeResponsiveLayout`), and full Frontend/Backend applicability & responsive parity (`section` `columns` responsive).
+  - **Group 2 – Typography & Color Inspector:** Implemented `TypographyColorInspector.jsx` (7 Typography props + Text Color & Background Color with `theme.primaryColor` swatches, validation, reset, inheritance/override states) and forwarded text/background inline styles in `ComponentRenderer.jsx`.
+  - **Group 3 – Spacing, Dimensions & Border Inspector:** Extracted `StyleControlPrimitives.jsx` and implemented `SpacingDimensionsBorderInspector.jsx` (`padding*`, `marginTop/Bottom`, `gap`, 6 Dimensions with `auto`/`100%`/`none`/px, 4 Border props) with `border*` forwarding on `Button`, `Booking`, and `Image`.
+  - **Group 4 – Layout Inspector:** Implemented `LayoutInspector.jsx` (`display`, `direction`, `align`, `justify`, `flexWrap`, `columns`, `gridRows`, `rowGap`, `columnGap`) without duplicating `gap`, fixed `Columns` flex/block display preservation and explicit mobile `direction` override.
+  - **Group 5 – Advanced Inspector Integration:** Implemented `AdvancedInspector.jsx` (`opacity`, `boxShadow` presets) above technical metadata in the `Advanced` tab, with `boxShadow` forwarding on `Button` and `Booking` and `Desktop only` enforcement.
+  - **Group 6 – Design System Regression & Documentation:** Verified 38-property Frontend/Backend parity across all 14 node types, zero `dangerouslySetInnerHTML`, full SSR Inspector/Renderer smoke tests, and documented the Design System.
+- **Test Gaps (Not Run):**
+  - Browser Runtime QA for Phase 14 Inspector UI has not been executed yet.

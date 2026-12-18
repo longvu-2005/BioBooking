@@ -4,19 +4,34 @@ const BREAKPOINTS = ["desktop", "tablet", "mobile"];
 const RESPONSIVE_OVERRIDE_BREAKPOINTS = ["tablet", "mobile"];
 
 const SAFE_STYLE_PROPERTIES = new Set([
-    "color",
-    "backgroundColor",
-    "textAlign",
+    "fontFamily",
     "fontSize",
     "fontWeight",
+    "lineHeight",
+    "letterSpacing",
+    "textAlign",
+    "textDecoration",
+    "color",
+    "backgroundColor",
+    "backgroundGradient",
     "paddingTop",
     "paddingRight",
     "paddingBottom",
     "paddingLeft",
     "marginTop",
     "marginBottom",
-    "borderRadius",
+    "width",
+    "height",
+    "minWidth",
     "maxWidth",
+    "minHeight",
+    "maxHeight",
+    "borderWidth",
+    "borderStyle",
+    "borderColor",
+    "borderRadius",
+    "opacity",
+    "boxShadow",
     "gap"
 ]);
 
@@ -25,8 +40,12 @@ const SAFE_LAYOUT_PROPERTIES = new Set([
     "direction",
     "align",
     "justify",
+    "flexWrap",
     "gap",
-    "columns"
+    "rowGap",
+    "columnGap",
+    "columns",
+    "gridRows"
 ]);
 
 const SECTION_RESPONSIVE_PROPERTIES = [
@@ -35,6 +54,7 @@ const SECTION_RESPONSIVE_PROPERTIES = [
     "paddingBottom",
     "paddingLeft",
     "gap",
+    "columns",
     "direction",
     "backgroundColor"
 ];
@@ -245,6 +265,86 @@ const COMPONENT_REGISTRY = Object.freeze({
     }
 });
 
+const TEXT_CAPABLE_TYPES = new Set([
+    "Heading",
+    "Text",
+    "Button",
+    "Pricing",
+    "Services",
+    "Booking",
+    "Contact",
+    "SocialLinks",
+    "Footer"
+]);
+
+const BOX_CAPABLE_TYPES = new Set([
+    "section",
+    "Columns",
+    "Grid",
+    "Heading",
+    "Text",
+    "Image",
+    "Button",
+    "Gallery",
+    "Services",
+    "Booking",
+    "Pricing",
+    "Contact",
+    "SocialLinks",
+    "Footer"
+]);
+
+const GRADIENT_CAPABLE_TYPES = new Set(["section", "Columns", "Grid", "Button", "Booking"]);
+const CONTAINER_TYPES = new Set(["section", "Columns", "Grid"]);
+const GRID_GAP_CAPABLE_TYPES = new Set(["section", "Columns", "Grid", "Gallery", "Services", "Pricing"]);
+
+const PROPERTY_APPLICABILITY_GROUPS = {
+    fontFamily: TEXT_CAPABLE_TYPES,
+    fontSize: TEXT_CAPABLE_TYPES,
+    fontWeight: TEXT_CAPABLE_TYPES,
+    lineHeight: TEXT_CAPABLE_TYPES,
+    letterSpacing: TEXT_CAPABLE_TYPES,
+    textAlign: TEXT_CAPABLE_TYPES,
+    textDecoration: TEXT_CAPABLE_TYPES,
+    color: TEXT_CAPABLE_TYPES,
+    backgroundColor: BOX_CAPABLE_TYPES,
+    backgroundGradient: GRADIENT_CAPABLE_TYPES,
+    paddingTop: BOX_CAPABLE_TYPES,
+    paddingRight: BOX_CAPABLE_TYPES,
+    paddingBottom: BOX_CAPABLE_TYPES,
+    paddingLeft: BOX_CAPABLE_TYPES,
+    marginTop: BOX_CAPABLE_TYPES,
+    marginBottom: BOX_CAPABLE_TYPES,
+    width: BOX_CAPABLE_TYPES,
+    height: BOX_CAPABLE_TYPES,
+    minWidth: BOX_CAPABLE_TYPES,
+    maxWidth: BOX_CAPABLE_TYPES,
+    minHeight: BOX_CAPABLE_TYPES,
+    maxHeight: BOX_CAPABLE_TYPES,
+    borderWidth: BOX_CAPABLE_TYPES,
+    borderStyle: BOX_CAPABLE_TYPES,
+    borderColor: BOX_CAPABLE_TYPES,
+    borderRadius: BOX_CAPABLE_TYPES,
+    opacity: BOX_CAPABLE_TYPES,
+    boxShadow: BOX_CAPABLE_TYPES,
+    display: CONTAINER_TYPES,
+    direction: CONTAINER_TYPES,
+    align: CONTAINER_TYPES,
+    justify: CONTAINER_TYPES,
+    flexWrap: CONTAINER_TYPES,
+    columns: GRID_GAP_CAPABLE_TYPES,
+    gridRows: CONTAINER_TYPES,
+    gap: GRID_GAP_CAPABLE_TYPES,
+    rowGap: CONTAINER_TYPES,
+    columnGap: CONTAINER_TYPES
+};
+
+const isPropertyApplicableToNode = (propKey, nodeType) => {
+    const allowedSet = PROPERTY_APPLICABILITY_GROUPS[propKey];
+    if (!allowedSet) return false;
+    return allowedSet.has(nodeType);
+};
+
 module.exports = {
     SCHEMA_VERSION,
     BREAKPOINTS,
@@ -252,5 +352,6 @@ module.exports = {
     SAFE_STYLE_PROPERTIES,
     SAFE_LAYOUT_PROPERTIES,
     SECTION_RESPONSIVE_PROPERTIES,
-    COMPONENT_REGISTRY
+    COMPONENT_REGISTRY,
+    isPropertyApplicableToNode
 };

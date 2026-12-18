@@ -1,9 +1,36 @@
 import { FiAlertTriangle, FiCalendar, FiClock, FiImage, FiMapPin, FiPhone, FiShare2 } from "react-icons/fi";
 import DropSlot from "./DropSlot";
 import { getComponentDefinition } from "../registry/componentRegistry";
-import { formatCurrencyVnd, isNodeVisibleOnDevice, mergeResponsiveLayout, mergeResponsiveStyles } from "./styleUtils";
+import {
+    formatCurrencyVnd,
+    isNodeVisibleOnDevice,
+    mergeResponsiveLayout,
+    mergeResponsiveStyles,
+    resolveGridAndGapStyles
+} from "./styleUtils";
 
 const DAY_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+const TEXT_STYLE_KEYS = [
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "lineHeight",
+    "letterSpacing",
+    "textAlign",
+    "textDecoration",
+    "color"
+];
+
+const pickTextStyles = (inlineStyles) => {
+    const result = {};
+    for (const key of TEXT_STYLE_KEYS) {
+        if (inlineStyles[key] !== undefined) {
+            result[key] = inlineStyles[key];
+        }
+    }
+    return result;
+};
 
 function UnknownComponentFallback({ type, id }) {
     return (
@@ -41,21 +68,37 @@ function ComponentRenderer({
     const props = { ...def.defaultProps, ...(node.props || {}) };
     const inlineStyles = mergeResponsiveStyles(node.styles, node.responsive, device);
     const layoutStyles = mergeResponsiveLayout(node.layout, node.responsive, device);
+    const textInlineStyles = pickTextStyles(inlineStyles);
     const isDimmed = !visible && mode === "builder";
 
     const renderInner = () => {
         switch (node.type) {
             case "Heading": {
                 const Tag = ["h1", "h2", "h3", "h4"].includes(props.level) ? props.level : "h2";
-                return <Tag className={`wb-heading wb-heading--${Tag}`}>{props.text}</Tag>;
+                return (
+                    <Tag className={`wb-heading wb-heading--${Tag}`} style={textInlineStyles}>
+                        {props.text}
+                    </Tag>
+                );
             }
 
             case "Text":
-                return <p className="wb-text">{props.text}</p>;
+                return (
+                    <p className="wb-text" style={textInlineStyles}>
+                        {props.text}
+                    </p>
+                );
 
             case "Image":
                 return (
-                    <div className="wb-image-placeholder">
+                    <div
+                        className="wb-image-placeholder"
+                        style={
+                            inlineStyles.borderRadius !== undefined
+                                ? { borderRadius: inlineStyles.borderRadius }
+                                : undefined
+                        }
+                    >
                         <FiImage className="wb-image-placeholder__icon" />
                         <span className="wb-image-placeholder__label">
                             {props.assetId ? `Asset ID: ${props.assetId}` : "Hình ảnh (Chưa chọn Asset)"}
@@ -64,12 +107,30 @@ function ComponentRenderer({
                     </div>
                 );
 
-            case "Button":
+            case "Button": {
+                const btnStyle = { ...textInlineStyles };
+                if (inlineStyles.backgroundColor !== undefined) {
+                    btnStyle.background = inlineStyles.backgroundColor;
+                }
+                if (inlineStyles.borderRadius !== undefined) {
+                    btnStyle.borderRadius = inlineStyles.borderRadius;
+                }
+                if (inlineStyles.borderWidth !== undefined) {
+                    btnStyle.borderWidth = inlineStyles.borderWidth;
+                    btnStyle.borderStyle = inlineStyles.borderStyle || "solid";
+                }
+                if (inlineStyles.borderColor !== undefined) {
+                    btnStyle.borderColor = inlineStyles.borderColor;
+                }
+                if (inlineStyles.boxShadow !== undefined) {
+                    btnStyle.boxShadow = inlineStyles.boxShadow;
+                }
                 return (
                     <div className="wb-button-wrap" style={{ textAlign: inlineStyles.textAlign || "left" }}>
                         <button
                             type="button"
                             className="wb-cta-btn"
+                            style={btnStyle}
                             onClick={(e) => {
                                 if (mode === "builder") e.preventDefault();
                             }}
@@ -78,17 +139,18 @@ function ComponentRenderer({
                         </button>
                     </div>
                 );
+            }
 
             case "Gallery": {
-                const cols = device === "mobile" ? 1 : Math.min(4, Math.max(1, Number(props.columns) || 3));
+                const { style: galleryGridStyle } = resolveGridAndGapStyles(node, props, device, {
+                    defaultColumns: 3,
+                    defaultGap: null
+                });
                 const assetIds = Array.isArray(props.assetIds) ? props.assetIds : [];
                 return (
                     <div className="wb-gallery">
                         {props.title && <h3 className="wb-block-title">{props.title}</h3>}
-                        <div
-                            className="wb-gallery__grid"
-                            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                        >
+                        <div className="wb-gallery__grid" style={galleryGridStyle}>
                             {(assetIds.length > 0 ? assetIds : ["slot-1", "slot-2", "slot-3"]).map((item, idx) => (
                                 <div key={`${item}_${idx}`} className="wb-gallery__item">
                                     <FiImage />
@@ -102,18 +164,30 @@ function ComponentRenderer({
 
             case "Columns":
             case "Grid": {
-                const cols = device === "mobile" ? 1 : Math.min(4, Math.max(1, Number(props.columns) || 2));
-                const gap = Number.isFinite(Number(props.gap)) ? Number(props.gap) : 16;
+                const { columns: cols, style: containerGridStyle } = resolveGridAndGapStyles(
+                    node,
+                    props,
+                    device,
+                    { defaultColumns: 2, defaultGap: 16 }
+                );
+                const explicitDisplay =
+                    ((device === "tablet" || device === "mobile") && node?.responsive?.[device]?.layout?.display) ||
+                    node?.layout?.display;
+                const isNonGridContainer = explicitDisplay === "flex" || explicitDisplay === "block";
+                const mergedContainerStyle = isNonGridContainer
+                    ? {
+                          ...layoutStyles,
+                          ...(containerGridStyle.gap !== undefined ? { gap: containerGridStyle.gap } : {})
+                      }
+                    : {
+                          ...layoutStyles,
+                          ...containerGridStyle
+                      };
                 const children = Array.isArray(node.children) ? node.children : [];
                 return (
                     <div
                         className={`wb-container-block wb-container-block--${node.type.toLowerCase()}`}
-                        style={{
-                            ...layoutStyles,
-                            display: "grid",
-                            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                            gap: `${gap}px`
-                        }}
+                        style={mergedContainerStyle}
                     >
                         {children.length > 0 ? (
                             renderChildren ? renderChildren(children, node.id) : null
@@ -137,32 +211,48 @@ function ComponentRenderer({
 
             case "Services": {
                 const services = Array.isArray(liveData?.services) ? liveData.services : [];
+                const { style: servicesListStyle } = resolveGridAndGapStyles(node, props, device, {
+                    defaultColumns: null,
+                    defaultGap: null
+                });
                 return (
-                    <div className="wb-services">
-                        {props.title && <h3 className="wb-block-title">{props.title}</h3>}
+                    <div className="wb-services" style={textInlineStyles}>
+                        {props.title && (
+                            <h3 className="wb-block-title" style={textInlineStyles}>
+                                {props.title}
+                            </h3>
+                        )}
                         {services.length > 0 ? (
-                            <div className="wb-services__list">
+                            <div className="wb-services__list" style={servicesListStyle}>
                                 {services.map((svc) => (
                                     <div key={svc.id} className="wb-services__card">
                                         <div>
-                                            <div className="wb-services__name">{svc.name}</div>
+                                            <div className="wb-services__name" style={textInlineStyles}>
+                                                {svc.name}
+                                            </div>
                                             {svc.description && (
-                                                <div className="wb-services__desc">{svc.description}</div>
+                                                <div className="wb-services__desc" style={textInlineStyles}>
+                                                    {svc.description}
+                                                </div>
                                             )}
                                         </div>
                                         <div className="wb-services__meta">
                                             {props.showPrices !== false && (
-                                                <span className="wb-services__price">{formatCurrencyVnd(svc.price)}</span>
+                                                <span className="wb-services__price" style={textInlineStyles}>
+                                                    {formatCurrencyVnd(svc.price)}
+                                                </span>
                                             )}
                                             {props.showDuration !== false && (
-                                                <span className="wb-services__dur">{svc.durationMinutes} phút</span>
+                                                <span className="wb-services__dur" style={textInlineStyles}>
+                                                    {svc.durationMinutes} phút
+                                                </span>
                                             )}
                                         </div>
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            <div className="wb-dynamic-placeholder">
+                            <div className="wb-dynamic-placeholder" style={textInlineStyles}>
                                 Dữ liệu dịch vụ sẽ hiển thị tự động từ danh sách dịch vụ đang hoạt động của tiệm.
                             </div>
                         )}
@@ -173,19 +263,38 @@ function ComponentRenderer({
             case "Booking": {
                 const services = Array.isArray(liveData?.services) ? liveData.services : [];
                 const availabilities = Array.isArray(liveData?.availabilities) ? liveData.availabilities : [];
+                const bookingStyle = { ...textInlineStyles };
+                if (inlineStyles.backgroundColor !== undefined) {
+                    bookingStyle.background = inlineStyles.backgroundColor;
+                }
+                if (inlineStyles.borderRadius !== undefined) {
+                    bookingStyle.borderRadius = inlineStyles.borderRadius;
+                }
+                if (inlineStyles.borderWidth !== undefined) {
+                    bookingStyle.borderWidth = inlineStyles.borderWidth;
+                    bookingStyle.borderStyle = inlineStyles.borderStyle || "solid";
+                }
+                if (inlineStyles.borderColor !== undefined) {
+                    bookingStyle.borderColor = inlineStyles.borderColor;
+                }
+                if (inlineStyles.boxShadow !== undefined) {
+                    bookingStyle.boxShadow = inlineStyles.boxShadow;
+                }
                 return (
-                    <div className="wb-booking-preview">
+                    <div className="wb-booking-preview" style={bookingStyle}>
                         <div className="wb-booking-preview__header">
                             <FiCalendar />
                             <div>
-                                <h3 className="wb-block-title">{props.title || "Đặt lịch ngay"}</h3>
-                                <p className="wb-booking-preview__sub">
+                                <h3 className="wb-block-title" style={textInlineStyles}>
+                                    {props.title || "Đặt lịch ngay"}
+                                </h3>
+                                <p className="wb-booking-preview__sub" style={textInlineStyles}>
                                     Khối đặt lịch trực tuyến (Chế độ xem trước — không gửi booking thực tế)
                                 </p>
                             </div>
                         </div>
 
-                        <div className="wb-booking-preview__summary">
+                        <div className="wb-booking-preview__summary" style={textInlineStyles}>
                             <span>Dịch vụ khả dụng: <strong>{services.length}</strong></span>
                             {props.showWeeklyHours !== false && (
                                 <span>
@@ -210,20 +319,30 @@ function ComponentRenderer({
 
             case "Pricing": {
                 const items = Array.isArray(props.items) ? props.items : [];
+                const { style: pricingListStyle } = resolveGridAndGapStyles(node, props, device, {
+                    defaultColumns: null,
+                    defaultGap: null
+                });
                 return (
-                    <div className="wb-pricing">
-                        {props.title && <h3 className="wb-block-title">{props.title}</h3>}
+                    <div className="wb-pricing" style={textInlineStyles}>
+                        {props.title && (
+                            <h3 className="wb-block-title" style={textInlineStyles}>
+                                {props.title}
+                            </h3>
+                        )}
                         {items.length > 0 ? (
-                            <div className="wb-pricing__list">
+                            <div className="wb-pricing__list" style={pricingListStyle}>
                                 {items.map((item, idx) => (
-                                    <div key={`${item.name}_${idx}`} className="wb-pricing__row">
+                                    <div key={`${item.name}_${idx}`} className="wb-pricing__row" style={textInlineStyles}>
                                         <span>{item.name}</span>
                                         <strong>{item.price}</strong>
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            <div className="wb-dynamic-placeholder">Bảng giá chưa có mục nào.</div>
+                            <div className="wb-dynamic-placeholder" style={textInlineStyles}>
+                                Bảng giá chưa có mục nào.
+                            </div>
                         )}
                     </div>
                 );
@@ -232,17 +351,21 @@ function ComponentRenderer({
             case "Contact": {
                 const profile = liveData?.profile;
                 return (
-                    <div className="wb-contact">
-                        {props.title && <h3 className="wb-block-title">{props.title}</h3>}
+                    <div className="wb-contact" style={textInlineStyles}>
+                        {props.title && (
+                            <h3 className="wb-block-title" style={textInlineStyles}>
+                                {props.title}
+                            </h3>
+                        )}
                         <div className="wb-contact__items">
                             {props.showAddress !== false && (
-                                <div className="wb-contact__item">
+                                <div className="wb-contact__item" style={textInlineStyles}>
                                     <FiMapPin />
                                     <span>{profile?.address || "Địa chỉ cửa hàng (đồng bộ từ Profile)"}</span>
                                 </div>
                             )}
                             {props.showPhone !== false && (
-                                <div className="wb-contact__item">
+                                <div className="wb-contact__item" style={textInlineStyles}>
                                     <FiPhone />
                                     <span>{profile?.phone || "Số điện thoại liên hệ"}</span>
                                 </div>
@@ -255,19 +378,19 @@ function ComponentRenderer({
             case "SocialLinks": {
                 const profile = liveData?.profile;
                 return (
-                    <div className="wb-social">
+                    <div className="wb-social" style={textInlineStyles}>
                         {props.showZalo !== false && (
-                            <span className="wb-social__pill">
+                            <span className="wb-social__pill" style={textInlineStyles}>
                                 <FiShare2 /> Zalo {profile?.zaloUrl ? "✓" : "(Chưa gắn)"}
                             </span>
                         )}
                         {props.showFacebook !== false && (
-                            <span className="wb-social__pill">
+                            <span className="wb-social__pill" style={textInlineStyles}>
                                 <FiShare2 /> Facebook {profile?.facebookUrl ? "✓" : "(Chưa gắn)"}
                             </span>
                         )}
                         {props.showPhone !== false && (
-                            <span className="wb-social__pill">
+                            <span className="wb-social__pill" style={textInlineStyles}>
                                 <FiPhone /> Hotline {profile?.phone || ""}
                             </span>
                         )}
@@ -276,17 +399,34 @@ function ComponentRenderer({
             }
 
             case "Footer":
-                return <footer className="wb-footer">{props.text || "Powered by LongBio"}</footer>;
+                return (
+                    <footer className="wb-footer" style={textInlineStyles}>
+                        {props.text || "Powered by LongBio"}
+                    </footer>
+                );
 
             default:
                 return <UnknownComponentFallback type={node.type} id={node.id} />;
         }
     };
 
+    const wrapperStyles =
+        node.type === "Button" || node.type === "Booking"
+            ? {
+                  ...inlineStyles,
+                  backgroundColor: undefined,
+                  borderRadius: undefined,
+                  borderWidth: undefined,
+                  borderStyle: undefined,
+                  borderColor: undefined,
+                  boxShadow: undefined
+              }
+            : inlineStyles;
+
     return (
         <div
             className={`wb-component ${isDimmed ? "is-hidden-on-device" : ""}`}
-            style={inlineStyles}
+            style={wrapperStyles}
         >
             {isDimmed && <span className="wb-device-hidden-badge">Ẩn trên {device}</span>}
             {renderInner()}

@@ -4,7 +4,8 @@ const {
     SAFE_STYLE_PROPERTIES,
     SAFE_LAYOUT_PROPERTIES,
     SECTION_RESPONSIVE_PROPERTIES,
-    COMPONENT_REGISTRY
+    COMPONENT_REGISTRY,
+    isPropertyApplicableToNode
 } = require("./componentRegistry");
 
 const MAX_DOCUMENT_BYTES = 512 * 1024;
@@ -37,7 +38,50 @@ const isSafeUrl = (val, maxLength = 500) => {
     );
 };
 
-const validateStyleObject = (styles, allowedKeys, pathLabel, errors) => {
+const HEX_COLOR_REGEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const RGB_COLOR_REGEX = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i;
+
+const STYLE_VALUE_RULES = {
+    fontFamily: { type: "enum", values: ["inherit", "Inter", "Be Vietnam Pro", "Playfair Display", "Roboto", "Montserrat"] },
+    fontSize: { type: "number", min: 10, max: 96 },
+    fontWeight: { type: "enum", values: ["300", "400", "500", "600", "700", "800"] },
+    lineHeight: { type: "number", min: 1, max: 3 },
+    letterSpacing: { type: "number", min: -2, max: 20 },
+    textAlign: { type: "enum", values: ["left", "center", "right", "justify"] },
+    textDecoration: { type: "enum", values: ["none", "underline", "line-through"] },
+    color: { type: "color" },
+    backgroundColor: { type: "color" },
+    backgroundGradient: { type: "enum", values: ["none", "lavender-soft", "purple-vibrant", "rose-pastel", "warm-cream"] },
+    paddingTop: { type: "number", min: 0, max: 240 },
+    paddingRight: { type: "number", min: 0, max: 240 },
+    paddingBottom: { type: "number", min: 0, max: 240 },
+    paddingLeft: { type: "number", min: 0, max: 240 },
+    marginTop: { type: "number", min: 0, max: 240 },
+    marginBottom: { type: "number", min: 0, max: 240 },
+    width: { type: "dimension", keywords: ["auto", "100%"], min: 20, max: 2000 },
+    height: { type: "dimension", keywords: ["auto", "100%"], min: 20, max: 2000 },
+    minWidth: { type: "number", min: 0, max: 2000 },
+    maxWidth: { type: "dimension", keywords: ["100%", "none"], min: 80, max: 2000 },
+    minHeight: { type: "number", min: 0, max: 2000 },
+    maxHeight: { type: "dimension", keywords: ["none"], min: 20, max: 2000 },
+    borderWidth: { type: "number", min: 0, max: 20 },
+    borderStyle: { type: "enum", values: ["none", "solid", "dashed", "dotted"] },
+    borderColor: { type: "color" },
+    borderRadius: { type: "number", min: 0, max: 200 },
+    opacity: { type: "number", min: 0, max: 1 },
+    boxShadow: { type: "enum", values: ["none", "sm", "md", "lg", "soft-purple"] },
+    gap: { type: "number", min: 0, max: 128 }
+};
+
+const isSafeColor = (value) => {
+    if (typeof value !== "string") return false;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 64 || DANGEROUS_CSS_VALUE_REGEX.test(trimmed)) return false;
+    if (trimmed.toLowerCase() === "transparent") return true;
+    return HEX_COLOR_REGEX.test(trimmed) || RGB_COLOR_REGEX.test(trimmed);
+};
+
+const validateStyleObject = (styles, allowedKeys, pathLabel, errors, nodeType = null) => {
     if (styles === undefined) return;
     if (!isPlainObject(styles)) {
         errors.push(`${pathLabel} must be an object.`);
@@ -46,6 +90,37 @@ const validateStyleObject = (styles, allowedKeys, pathLabel, errors) => {
     for (const [key, value] of Object.entries(styles)) {
         if (!allowedKeys.has(key)) {
             errors.push(`${pathLabel}.${key} is not an allowed style property.`);
+            continue;
+        }
+        if (nodeType && !isPropertyApplicableToNode(key, nodeType)) {
+            errors.push(`${pathLabel}.${key} is not applicable to '${nodeType}'.`);
+            continue;
+        }
+        const rule = STYLE_VALUE_RULES[key];
+        if (typeof value === "string" && DANGEROUS_CSS_VALUE_REGEX.test(value)) {
+            errors.push(`${pathLabel}.${key} contains unsafe or invalid CSS value.`);
+            continue;
+        }
+        if (rule) {
+            if (rule.type === "color") {
+                if (!isSafeColor(value)) {
+                    errors.push(`${pathLabel}.${key} must be a valid HEX, RGB/RGBA, or transparent color.`);
+                }
+            } else if (rule.type === "enum") {
+                if (typeof value !== "string" || !rule.values.includes(value)) {
+                    errors.push(`${pathLabel}.${key} must be one of: ${rule.values.join(", ")}.`);
+                }
+            } else if (rule.type === "number") {
+                if (typeof value !== "number" || !Number.isFinite(value) || value < rule.min || value > rule.max) {
+                    errors.push(`${pathLabel}.${key} numeric value out of safe range (${rule.min}..${rule.max}).`);
+                }
+            } else if (rule.type === "dimension") {
+                const isKw = typeof value === "string" && rule.keywords.includes(value);
+                const isNum = typeof value === "number" && Number.isFinite(value) && value >= rule.min && value <= rule.max;
+                if (!isKw && !isNum) {
+                    errors.push(`${pathLabel}.${key} dimension value is invalid.`);
+                }
+            }
             continue;
         }
         if (typeof value === "number") {
@@ -62,7 +137,7 @@ const validateStyleObject = (styles, allowedKeys, pathLabel, errors) => {
     }
 };
 
-const validateLayoutObject = (layout, pathLabel, errors) => {
+const validateLayoutObject = (layout, pathLabel, errors, nodeType = null) => {
     if (layout === undefined) return;
     if (!isPlainObject(layout)) {
         errors.push(`${pathLabel} must be an object.`);
@@ -73,14 +148,36 @@ const validateLayoutObject = (layout, pathLabel, errors) => {
             errors.push(`${pathLabel}.${key} is not an allowed layout property.`);
             continue;
         }
+        if (nodeType && !isPropertyApplicableToNode(key, nodeType)) {
+            errors.push(`${pathLabel}.${key} is not applicable to '${nodeType}'.`);
+            continue;
+        }
         if (key === "display" && !["flex", "grid", "block"].includes(value)) {
             errors.push(`${pathLabel}.display must be flex, grid, or block.`);
         } else if (key === "direction" && !["row", "column"].includes(value)) {
             errors.push(`${pathLabel}.direction must be row or column.`);
-        } else if ((key === "gap" || key === "columns") && (!Number.isFinite(value) || value < 0 || value > 128)) {
-            errors.push(`${pathLabel}.${key} must be a valid number.`);
-        } else if ((key === "align" || key === "justify") && (typeof value !== "string" || value.length > 32 || DANGEROUS_CSS_VALUE_REGEX.test(value))) {
-            errors.push(`${pathLabel}.${key} is invalid.`);
+        } else if (key === "flexWrap" && !["nowrap", "wrap"].includes(value)) {
+            errors.push(`${pathLabel}.flexWrap must be nowrap or wrap.`);
+        } else if (
+            key === "align" &&
+            !["stretch", "flex-start", "center", "flex-end", "baseline"].includes(value)
+        ) {
+            errors.push(`${pathLabel}.align is invalid.`);
+        } else if (
+            key === "justify" &&
+            !["flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly"].includes(value)
+        ) {
+            errors.push(`${pathLabel}.justify is invalid.`);
+        } else if (
+            (key === "gap" || key === "rowGap" || key === "columnGap") &&
+            (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 128)
+        ) {
+            errors.push(`${pathLabel}.${key} must be a valid number (0..128).`);
+        } else if (
+            (key === "columns" || key === "gridRows") &&
+            (typeof value !== "number" || !Number.isFinite(value) || value < 1 || value > 12)
+        ) {
+            errors.push(`${pathLabel}.${key} must be a valid number (1..12).`);
         }
     }
 };
@@ -98,7 +195,7 @@ const validateVisibility = (visibility, pathLabel, errors) => {
     }
 };
 
-const validateResponsiveOverrides = (responsive, allowedRespProps, pathLabel, errors) => {
+const validateResponsiveOverrides = (responsive, allowedRespProps, pathLabel, errors, nodeType = null) => {
     if (responsive === undefined) return;
     if (!isPlainObject(responsive)) {
         errors.push(`${pathLabel} must be an object.`);
@@ -129,9 +226,9 @@ const validateResponsiveOverrides = (responsive, allowedRespProps, pathLabel, er
                 }
             }
             if (groupKey === "styles") {
-                validateStyleObject(groupVal, SAFE_STYLE_PROPERTIES, `${pathLabel}.${bp}.styles`, errors);
+                validateStyleObject(groupVal, SAFE_STYLE_PROPERTIES, `${pathLabel}.${bp}.styles`, errors, nodeType);
             } else {
-                validateLayoutObject(groupVal, `${pathLabel}.${bp}.layout`, errors);
+                validateLayoutObject(groupVal, `${pathLabel}.${bp}.layout`, errors, nodeType);
             }
         }
     }
@@ -292,10 +389,10 @@ const validateWebsiteDocument = (doc, expectedPageType = null) => {
         }
 
         validateComponentProps(node.props, def, pathLabel, errors);
-        validateLayoutObject(node.layout, `${pathLabel}.layout`, errors);
-        validateStyleObject(node.styles, SAFE_STYLE_PROPERTIES, `${pathLabel}.styles`, errors);
+        validateLayoutObject(node.layout, `${pathLabel}.layout`, errors, node.type);
+        validateStyleObject(node.styles, SAFE_STYLE_PROPERTIES, `${pathLabel}.styles`, errors, node.type);
         validateVisibility(node.visibility, `${pathLabel}.visibility`, errors);
-        validateResponsiveOverrides(node.responsive, def.responsiveProperties, `${pathLabel}.responsive`, errors);
+        validateResponsiveOverrides(node.responsive, def.responsiveProperties, `${pathLabel}.responsive`, errors, node.type);
 
         if (node.children !== undefined) {
             if (!Array.isArray(node.children)) {
@@ -324,10 +421,10 @@ const validateWebsiteDocument = (doc, expectedPageType = null) => {
             seenIds.add(section.id);
         }
 
-        validateLayoutObject(section.layout, `${sPath}.layout`, errors);
-        validateStyleObject(section.styles, SAFE_STYLE_PROPERTIES, `${sPath}.styles`, errors);
+        validateLayoutObject(section.layout, `${sPath}.layout`, errors, "section");
+        validateStyleObject(section.styles, SAFE_STYLE_PROPERTIES, `${sPath}.styles`, errors, "section");
         validateVisibility(section.visibility, `${sPath}.visibility`, errors);
-        validateResponsiveOverrides(section.responsive, SECTION_RESPONSIVE_PROPERTIES, `${sPath}.responsive`, errors);
+        validateResponsiveOverrides(section.responsive, SECTION_RESPONSIVE_PROPERTIES, `${sPath}.responsive`, errors, "section");
 
         if (!Array.isArray(section.children)) {
             errors.push(`${sPath}.children must be an array.`);

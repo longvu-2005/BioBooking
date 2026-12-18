@@ -24,6 +24,7 @@ import {
     redoHistory,
     undoHistory
 } from "../engine/historyEngine";
+import { resetNodeStyleProperty, setNodeStyleProperty } from "../engine/styleUpdateEngine";
 import BuilderCanvas from "./BuilderCanvas";
 import BuilderInspector from "./BuilderInspector";
 import BuilderLeftSidebar from "./BuilderLeftSidebar";
@@ -424,6 +425,40 @@ function WebsiteBuilderPage() {
         [draftJson]
     );
 
+    const handleUpdateStyleProperty = useCallback(
+        (nodeId, propKey, value) => {
+            if (!draftJson) return;
+            const result = setNodeStyleProperty(draftJson, nodeId, propKey, value, device);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể cập nhật thuộc tính hiển thị.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id || nodeId));
+        },
+        [draftJson, device]
+    );
+
+    const handleResetStyleProperty = useCallback(
+        (nodeId, propKey) => {
+            if (!draftJson) return;
+            const result = resetNodeStyleProperty(draftJson, nodeId, propKey, device);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể đặt lại thuộc tính.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id || nodeId));
+        },
+        [draftJson, device]
+    );
+
     const canUndo = canUndoHistory(history);
     const canRedo = canRedoHistory(history);
 
@@ -631,6 +666,9 @@ function WebsiteBuilderPage() {
                     <BuilderInspector
                         document={draftJson}
                         selectedNode={selectedNode}
+                        device={device}
+                        onUpdateStyleProperty={handleUpdateStyleProperty}
+                        onResetStyleProperty={handleResetStyleProperty}
                         onDeleteComponent={handleDeleteComponent}
                         onDuplicateComponent={handleDuplicateComponent}
                         onDeleteSection={handleDeleteSection}
