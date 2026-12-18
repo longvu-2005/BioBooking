@@ -273,3 +273,157 @@ export const resetNodeStyles = (
         document: nextDoc
     };
 };
+
+export const setNodeVisibility = (document, nodeId, breakpoint, visible) => {
+    if (!VALID_BREAKPOINTS.includes(breakpoint)) {
+        return { ok: false, reason: `Breakpoint '${breakpoint}' không hợp lệ.` };
+    }
+
+    if (typeof visible !== "boolean") {
+        return { ok: false, reason: "Trạng thái hiển thị (visibility) phải là boolean." };
+    }
+
+    const loc = findNodeLocation(document, nodeId);
+    if (!loc) {
+        return { ok: false, reason: "Không tìm thấy Section hoặc Component để cập nhật hiển thị." };
+    }
+
+    const existingVis =
+        loc.node?.visibility && typeof loc.node.visibility === "object" ? loc.node.visibility : {};
+    const currentVisible =
+        typeof existingVis[breakpoint] === "boolean" ? existingVis[breakpoint] : true;
+
+    if (currentVisible === visible) {
+        return { ok: true, document, noOp: true };
+    }
+
+    const nextDoc = cloneJson(document);
+    const nextLoc = findNodeLocation(nextDoc, nodeId);
+    if (!nextLoc) {
+        return { ok: false, reason: "Không tìm thấy node sau khi clone." };
+    }
+
+    const nextVis =
+        nextLoc.node.visibility && typeof nextLoc.node.visibility === "object"
+            ? nextLoc.node.visibility
+            : {};
+
+    nextLoc.node.visibility = {
+        desktop: typeof nextVis.desktop === "boolean" ? nextVis.desktop : true,
+        tablet: typeof nextVis.tablet === "boolean" ? nextVis.tablet : true,
+        mobile: typeof nextVis.mobile === "boolean" ? nextVis.mobile : true,
+        [breakpoint]: visible
+    };
+
+    return {
+        ok: true,
+        document: nextDoc
+    };
+};
+
+const shallowEqualRecord = (a = {}, b = {}) => {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+};
+
+export const countBreakpointOverrides = (node, breakpoint) => {
+    if (!node || !OVERRIDE_BREAKPOINTS.includes(breakpoint)) return 0;
+    const bpObj = node?.responsive?.[breakpoint];
+    if (!bpObj || typeof bpObj !== "object") return 0;
+    const stylesCount = bpObj.styles && typeof bpObj.styles === "object" ? Object.keys(bpObj.styles).length : 0;
+    const layoutCount = bpObj.layout && typeof bpObj.layout === "object" ? Object.keys(bpObj.layout).length : 0;
+    return stylesCount + layoutCount;
+};
+
+export const copyDesktopStylesToBreakpoint = (document, nodeId, breakpoint) => {
+    if (!OVERRIDE_BREAKPOINTS.includes(breakpoint)) {
+        return {
+            ok: false,
+            reason: "Chỉ hỗ trợ sao chép cấu hình Desktop sang 'tablet' hoặc 'mobile'."
+        };
+    }
+
+    const loc = findNodeLocation(document, nodeId);
+    if (!loc) {
+        return { ok: false, reason: "Không tìm thấy Section hoặc Component để sao chép cấu hình." };
+    }
+
+    const node = loc.node;
+    const nodeType = loc.kind === "section" ? "section" : node.type;
+
+    const existingBpStyles =
+        node?.responsive?.[breakpoint]?.styles && typeof node.responsive[breakpoint].styles === "object"
+            ? node.responsive[breakpoint].styles
+            : {};
+    const existingBpLayout =
+        node?.responsive?.[breakpoint]?.layout && typeof node.responsive[breakpoint].layout === "object"
+            ? node.responsive[breakpoint].layout
+            : {};
+
+    // Preserve any existing responsive keys outside copy scope (where canUseResponsiveOverride is false)
+    const nextBpStyles = {};
+    for (const [k, v] of Object.entries(existingBpStyles)) {
+        if (!canUseResponsiveOverride(loc.kind, nodeType, k)) {
+            nextBpStyles[k] = v;
+        }
+    }
+    for (const [k, v] of Object.entries(node.styles || {})) {
+        if (
+            isPropertyApplicableToNode(k, nodeType) &&
+            canUseResponsiveOverride(loc.kind, nodeType, k)
+        ) {
+            const check = validateStylePropertyValue(k, v);
+            if (check.valid) {
+                nextBpStyles[k] = check.normalized;
+            }
+        }
+    }
+
+    const nextBpLayout = {};
+    for (const [k, v] of Object.entries(existingBpLayout)) {
+        if (!canUseResponsiveOverride(loc.kind, nodeType, k)) {
+            nextBpLayout[k] = v;
+        }
+    }
+    for (const [k, v] of Object.entries(node.layout || {})) {
+        if (
+            isPropertyApplicableToNode(k, nodeType) &&
+            canUseResponsiveOverride(loc.kind, nodeType, k)
+        ) {
+            const check = validateStylePropertyValue(k, v);
+            if (check.valid) {
+                nextBpLayout[k] = check.normalized;
+            }
+        }
+    }
+
+    if (
+        shallowEqualRecord(existingBpStyles, nextBpStyles) &&
+        shallowEqualRecord(existingBpLayout, nextBpLayout)
+    ) {
+        return { ok: true, document, noOp: true };
+    }
+
+    const nextDoc = cloneJson(document);
+    const nextLoc = findNodeLocation(nextDoc, nodeId);
+    if (!nextLoc) {
+        return { ok: false, reason: "Không tìm thấy node sau khi clone." };
+    }
+
+    if (!nextLoc.node.responsive || typeof nextLoc.node.responsive !== "object") {
+        nextLoc.node.responsive = {};
+    }
+    if (!nextLoc.node.responsive[breakpoint] || typeof nextLoc.node.responsive[breakpoint] !== "object") {
+        nextLoc.node.responsive[breakpoint] = {};
+    }
+
+    nextLoc.node.responsive[breakpoint].styles = nextBpStyles;
+    nextLoc.node.responsive[breakpoint].layout = nextBpLayout;
+
+    return {
+        ok: true,
+        document: nextDoc
+    };
+};

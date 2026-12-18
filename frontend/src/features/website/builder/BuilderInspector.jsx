@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { FiArrowDown, FiArrowUp, FiCopy, FiCornerDownRight, FiSliders, FiTrash2 } from "react-icons/fi";
+import { FiArrowDown, FiArrowUp, FiCopy, FiCornerDownRight, FiRotateCcw, FiSliders, FiTrash2 } from "react-icons/fi";
 import { listValidMoveTargets } from "../engine/documentTreeEngine";
+import { countBreakpointOverrides } from "../engine/styleUpdateEngine";
 import { getComponentDefinition } from "../registry/componentRegistry";
 import AdvancedInspector from "./AdvancedInspector";
 import LayoutInspector from "./LayoutInspector";
@@ -33,6 +34,9 @@ function BuilderInspector({
     device = "desktop",
     onUpdateStyleProperty,
     onResetStyleProperty,
+    onUpdateVisibility,
+    onCopyDesktopToBreakpoint,
+    onBulkResetBreakpoint,
     onDeleteComponent,
     onDuplicateComponent,
     onDeleteSection,
@@ -44,6 +48,7 @@ function BuilderInspector({
     const [activeTab, setActiveTab] = useState("content");
     const [showMoveTargets, setShowMoveTargets] = useState(false);
     const [insertPosition, setInsertPosition] = useState("end");
+    const [pendingRespConfirm, setPendingRespConfirm] = useState(null);
 
     const selectedId = selectedNode?.id || null;
     const isSelectedSection = selectedNode?.kind === "section";
@@ -68,6 +73,12 @@ function BuilderInspector({
     const { kind, id, parentSectionId, node } = selectedNode;
     const isSection = kind === "section";
     const def = isSection ? null : getComponentDefinition(node.type);
+    const isOverrideDevice = device === "tablet" || device === "mobile";
+    const deviceLabel = device === "tablet" ? "Tablet" : device === "mobile" ? "Mobile" : "Desktop";
+    const overrideCount = isOverrideDevice ? countBreakpointOverrides(node, device) : 0;
+    const confirmKey = `${id}_${device}`;
+    const activeConfirmAction =
+        pendingRespConfirm && pendingRespConfirm.key === confirmKey ? pendingRespConfirm.action : null;
 
     return (
         <aside className="wb-right-inspector" aria-label="Inspector">
@@ -251,6 +262,70 @@ function BuilderInspector({
                 ))}
             </div>
 
+            {isOverrideDevice && (
+                <div className="wb-resp-utilities" aria-label="Responsive Utilities">
+                    <div className="wb-resp-utilities__head">
+                        <span>Tiện ích <strong>{deviceLabel}</strong></span>
+                        <span className="wb-style-badge wb-style-badge--override">
+                            {overrideCount} override
+                        </span>
+                    </div>
+                    <div className="wb-resp-utilities__actions">
+                        <button
+                            type="button"
+                            className="wb-inspector-action-btn"
+                            disabled={!onCopyDesktopToBreakpoint}
+                            onClick={() => setPendingRespConfirm({ key: confirmKey, action: "copy" })}
+                        >
+                            <FiCopy aria-hidden="true" />
+                            <span>Sao chép từ Desktop</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="wb-inspector-delete-btn"
+                            disabled={!onBulkResetBreakpoint || overrideCount === 0}
+                            onClick={() => setPendingRespConfirm({ key: confirmKey, action: "reset" })}
+                        >
+                            <FiRotateCcw aria-hidden="true" />
+                            <span>Reset toàn bộ {deviceLabel}</span>
+                        </button>
+                    </div>
+
+                    {activeConfirmAction && (
+                        <div className="wb-resp-confirm" role="alertdialog" aria-label="Xác nhận thao tác Responsive">
+                            <p className="wb-resp-confirm__msg">
+                                {activeConfirmAction === "copy"
+                                    ? `Ghi đè các style/layout hợp lệ từ Desktop sang ${deviceLabel}?`
+                                    : `Xóa toàn bộ style/layout override trên ${deviceLabel} để kế thừa từ Desktop?`}
+                            </p>
+                            <div className="wb-resp-confirm__btns">
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn wb-resp-confirm__ok"
+                                    onClick={() => {
+                                        if (activeConfirmAction === "copy" && onCopyDesktopToBreakpoint) {
+                                            onCopyDesktopToBreakpoint(id, device);
+                                        } else if (activeConfirmAction === "reset" && onBulkResetBreakpoint) {
+                                            onBulkResetBreakpoint(id, device);
+                                        }
+                                        setPendingRespConfirm(null);
+                                    }}
+                                >
+                                    Xác nhận
+                                </button>
+                                <button
+                                    type="button"
+                                    className="wb-inspector-action-btn"
+                                    onClick={() => setPendingRespConfirm(null)}
+                                >
+                                    Hủy
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
             <div className="wb-panel-body">
                 {activeTab === "content" && (
                     <div className="wb-inspector-section">
@@ -327,6 +402,9 @@ function BuilderInspector({
                             onResetStyle={(propKey) =>
                                 onResetStyleProperty && onResetStyleProperty(id, propKey)
                             }
+                            onUpdateVisibility={(breakpoint, visible) =>
+                                onUpdateVisibility && onUpdateVisibility(id, breakpoint, visible)
+                            }
                         />
                         <h5 style={{ marginTop: "14px" }}>Thông số kỹ thuật & Responsive</h5>
                         <PropertyTable
@@ -336,8 +414,7 @@ function BuilderInspector({
                                 allowedParents: isSection ? "Page Root" : (def?.allowedParents || []).join(", "),
                                 responsiveProps: isSection
                                     ? "paddingTop, paddingRight, paddingBottom, paddingLeft, gap, columns, direction, backgroundColor"
-                                    : (def?.responsiveProperties || []).join(", "),
-                                visibility: node.visibility || { desktop: true, tablet: true, mobile: true }
+                                    : (def?.responsiveProperties || []).join(", ")
                             }}
                             emptyLabel="Không có dữ liệu."
                         />

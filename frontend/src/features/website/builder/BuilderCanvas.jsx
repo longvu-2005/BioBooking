@@ -1,10 +1,12 @@
-import { FiPlus } from "react-icons/fi";
+import { FiEye, FiEyeOff, FiPlus } from "react-icons/fi";
 import WebsiteRenderer from "../renderer/WebsiteRenderer";
 
 function BuilderCanvas({
     document,
     device,
     isPreviewMode,
+    showHiddenElements = true,
+    onToggleShowHiddenElements,
     selectedNodeId,
     onSelectNode,
     liveData,
@@ -24,10 +26,27 @@ function BuilderCanvas({
                 <span>
                     Chế độ: <strong>{isPreviewMode ? "Preview (Read-only)" : "Builder Canvas"}</strong>
                 </span>
-                <span>
-                    Thiết bị: <strong>{device.toUpperCase()}</strong>
-                    {device === "desktop" ? " (Full)" : device === "tablet" ? " (768px)" : " (390px)"}
-                </span>
+                <div className="wb-canvas-meta__right">
+                    {!isPreviewMode && onToggleShowHiddenElements && (
+                        <button
+                            type="button"
+                            className={`wb-canvas-hidden-toggle ${showHiddenElements ? "is-active" : ""}`}
+                            aria-pressed={showHiddenElements}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleShowHiddenElements();
+                            }}
+                            title="Bật/tắt hiển thị mờ các phần tử đang ẩn trên thiết bị này"
+                        >
+                            {showHiddenElements ? <FiEye aria-hidden="true" /> : <FiEyeOff aria-hidden="true" />}
+                            <span>{showHiddenElements ? "Đang hiện phần tử ẩn" : "Đang ẩn phần tử tắt"}</span>
+                        </button>
+                    )}
+                    <span>
+                        Thiết bị: <strong>{device.toUpperCase()}</strong>
+                        {device === "desktop" ? " (Full)" : device === "tablet" ? " (768px)" : " (390px)"}
+                    </span>
+                </div>
             </div>
 
             <div className={`wb-canvas-frame wb-canvas-frame--${device}`}>
@@ -35,6 +54,7 @@ function BuilderCanvas({
                     document={document}
                     device={device}
                     mode={isPreviewMode ? "preview" : "builder"}
+                    showHiddenElements={showHiddenElements}
                     selectedNodeId={selectedNodeId}
                     onSelectNode={onSelectNode}
                     liveData={liveData}

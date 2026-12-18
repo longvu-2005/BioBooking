@@ -7,6 +7,7 @@ function WebsiteRenderer({
     document,
     device = "desktop",
     mode = "builder",
+    showHiddenElements = true,
     selectedNodeId = null,
     onSelectNode = null,
     liveData = null,
@@ -29,6 +30,7 @@ function WebsiteRenderer({
                         totalSections={sections.length}
                         device={device}
                         mode={mode}
+                        showHiddenElements={showHiddenElements}
                         selectedNodeId={selectedNodeId}
                         onSelectNode={onSelectNode}
                         liveData={liveData}

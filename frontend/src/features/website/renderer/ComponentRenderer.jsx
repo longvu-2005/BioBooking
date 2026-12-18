@@ -47,6 +47,7 @@ function ComponentRenderer({
     node,
     device = "desktop",
     mode = "builder",
+    showHiddenElements = true,
     liveData = null,
     renderChildren = null,
     dnd = null
@@ -61,7 +62,7 @@ function ComponentRenderer({
     }
 
     const visible = isNodeVisibleOnDevice(node.visibility, device);
-    if (!visible && mode === "preview") {
+    if (!visible && (mode === "preview" || !showHiddenElements)) {
         return null;
     }
 

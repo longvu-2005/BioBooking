@@ -7,6 +7,7 @@ function BlockRenderer({
     parentSectionId,
     device = "desktop",
     mode = "builder",
+    showHiddenElements = true,
     selectedNodeId = null,
     onSelectNode = null,
     liveData = null,
@@ -56,6 +57,7 @@ function BlockRenderer({
                     parentSectionId={parentSectionId}
                     device={device}
                     mode={mode}
+                    showHiddenElements={showHiddenElements}
                     selectedNodeId={selectedNodeId}
                     onSelectNode={onSelectNode}
                     liveData={liveData}
@@ -74,6 +76,7 @@ function BlockRenderer({
                             parentSectionId={parentSectionId}
                             device={device}
                             mode={mode}
+                            showHiddenElements={showHiddenElements}
                             selectedNodeId={selectedNodeId}
                             onSelectNode={onSelectNode}
                             liveData={liveData}
@@ -92,6 +95,7 @@ function BlockRenderer({
                 node={node}
                 device={device}
                 mode={mode}
+                showHiddenElements={showHiddenElements}
                 liveData={liveData}
                 renderChildren={renderChildren}
             />
@@ -183,6 +187,7 @@ function BlockRenderer({
                 node={node}
                 device={device}
                 mode={mode}
+                showHiddenElements={showHiddenElements}
                 liveData={liveData}
                 renderChildren={renderChildren}
                 dnd={dnd}

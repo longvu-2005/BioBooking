@@ -959,3 +959,167 @@
     flex-direction: column;
     gap: 5px;
 }
+
+/* Phase 15 Group 1 - Responsive Visibility Controls */
+.wb-visibility-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.wb-visibility-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    background: #ffffff;
+}
+
+.wb-visibility-row.is-current-device {
+    border-color: #ddd6fe;
+    background: #faf5ff;
+}
+
+.wb-visibility-row__label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-heading);
+}
+
+.wb-visibility-toggle .wb-segmented__btn {
+    gap: 4px;
+}
+
+.wb-visibility-btn--hidden.is-active {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+}
+
+/* Phase 15 Group 2 - Responsive Utilities */
+.wb-resp-utilities {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border);
+    background: #faf5ff;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-resp-utilities__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--color-text-heading);
+}
+
+.wb-resp-utilities__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.wb-resp-utilities__actions button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.wb-resp-confirm {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #ddd6fe;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wb-resp-confirm__msg {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--color-text);
+}
+
+.wb-resp-confirm__btns {
+    display: flex;
+    gap: 6px;
+}
+
+.wb-resp-confirm__ok {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+}
+
+/* Phase 15 Group 3 - Layers Visibility Badge & Canvas Hidden Toggle */
+.wb-layer-item__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.wb-layer-item.is-hidden-on-device {
+    opacity: 0.65;
+}
+
+.wb-layer-vis-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.wb-layer-vis-badge--hidden {
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.wb-layer-vis-badge--visible {
+    color: var(--color-text-muted);
+    opacity: 0.6;
+}
+
+.wb-canvas-meta__right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.wb-canvas-hidden-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-border);
+    background: #ffffff;
+    color: var(--color-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wb-canvas-hidden-toggle.is-active {
+    border-color: #ddd6fe;
+    background: #faf5ff;
+    color: var(--color-primary);
+}

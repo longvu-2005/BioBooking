@@ -9,6 +9,7 @@ function SectionRenderer({
     totalSections = 1,
     device = "desktop",
     mode = "builder",
+    showHiddenElements = true,
     selectedNodeId = null,
     onSelectNode = null,
     liveData = null,
@@ -19,7 +20,7 @@ function SectionRenderer({
     }
 
     const visible = isNodeVisibleOnDevice(section.visibility, device);
-    if (!visible && mode === "preview") {
+    if (!visible && (mode === "preview" || !showHiddenElements)) {
         return null;
     }
 
@@ -154,6 +155,7 @@ function SectionRenderer({
                                 parentSectionId={section.id}
                                 device={device}
                                 mode={mode}
+                                showHiddenElements={showHiddenElements}
                                 selectedNodeId={selectedNodeId}
                                 onSelectNode={onSelectNode}
                                 liveData={liveData}

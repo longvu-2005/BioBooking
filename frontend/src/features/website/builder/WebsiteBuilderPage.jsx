@@ -24,7 +24,13 @@ import {
     redoHistory,
     undoHistory
 } from "../engine/historyEngine";
-import { resetNodeStyleProperty, setNodeStyleProperty } from "../engine/styleUpdateEngine";
+import {
+    copyDesktopStylesToBreakpoint,
+    resetNodeStyleProperty,
+    resetNodeStyles,
+    setNodeStyleProperty,
+    setNodeVisibility
+} from "../engine/styleUpdateEngine";
 import BuilderCanvas from "./BuilderCanvas";
 import BuilderInspector from "./BuilderInspector";
 import BuilderLeftSidebar from "./BuilderLeftSidebar";
@@ -49,6 +55,7 @@ function WebsiteBuilderPage() {
 
     const [isSaving, setIsSaving] = useState(false);
     const [isPreviewMode, setIsPreviewMode] = useState(false);
+    const [showHiddenElements, setShowHiddenElements] = useState(true);
     const [isLoadingPreview, setIsLoadingPreview] = useState(false);
     const [liveData, setLiveData] = useState(null);
 
@@ -459,6 +466,60 @@ function WebsiteBuilderPage() {
         [draftJson, device]
     );
 
+    const handleUpdateVisibility = useCallback(
+        (nodeId, breakpoint, visible) => {
+            if (!draftJson) return;
+            const result = setNodeVisibility(draftJson, nodeId, breakpoint, visible);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể cập nhật hiển thị thiết bị.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id || nodeId));
+        },
+        [draftJson]
+    );
+
+    const handleCopyDesktopToBreakpoint = useCallback(
+        (nodeId, targetBreakpoint) => {
+            if (!draftJson) return;
+            const result = copyDesktopStylesToBreakpoint(draftJson, nodeId, targetBreakpoint);
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể sao chép cấu hình từ Desktop.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess(`Đã sao chép cấu hình hợp lệ từ Desktop sang ${targetBreakpoint}.`);
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id || nodeId));
+        },
+        [draftJson]
+    );
+
+    const handleBulkResetBreakpoint = useCallback(
+        (nodeId, targetBreakpoint) => {
+            if (!draftJson) return;
+            const result = resetNodeStyles(draftJson, nodeId, {
+                includeLayout: true,
+                breakpoint: targetBreakpoint
+            });
+            if (!result.ok) {
+                setActionError(result.reason || "Không thể đặt lại cấu hình thiết bị.");
+                return;
+            }
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess(`Đã đặt lại toàn bộ override của ${targetBreakpoint}.`);
+            setSelectedNode((prev) => resolveSelectedNode(result.document, prev?.id || nodeId));
+        },
+        [draftJson]
+    );
+
     const canUndo = canUndoHistory(history);
     const canRedo = canRedoHistory(history);
 
@@ -644,6 +705,7 @@ function WebsiteBuilderPage() {
                 {!isPreviewMode && (
                     <BuilderLeftSidebar
                         document={draftJson}
+                        device={device}
                         selectedNodeId={selectedNode?.id || null}
                         onSelectNode={setSelectedNode}
                         onStartDragPalette={handleStartDragPalette}
@@ -655,6 +717,8 @@ function WebsiteBuilderPage() {
                     document={draftJson}
                     device={device}
                     isPreviewMode={isPreviewMode}
+                    showHiddenElements={showHiddenElements}
+                    onToggleShowHiddenElements={() => setShowHiddenElements((v) => !v)}
                     selectedNodeId={selectedNode?.id || null}
                     onSelectNode={setSelectedNode}
                     liveData={liveData}
@@ -669,6 +733,9 @@ function WebsiteBuilderPage() {
                         device={device}
                         onUpdateStyleProperty={handleUpdateStyleProperty}
                         onResetStyleProperty={handleResetStyleProperty}
+                        onUpdateVisibility={handleUpdateVisibility}
+                        onCopyDesktopToBreakpoint={handleCopyDesktopToBreakpoint}
+                        onBulkResetBreakpoint={handleBulkResetBreakpoint}
                         onDeleteComponent={handleDeleteComponent}
                         onDuplicateComponent={handleDuplicateComponent}
                         onDeleteSection={handleDeleteSection}

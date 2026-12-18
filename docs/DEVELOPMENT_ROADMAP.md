@@ -82,3 +82,16 @@
   - **Group 6 – Design System Regression & Documentation:** Verified 38-property Frontend/Backend parity across all 14 node types, zero `dangerouslySetInnerHTML`, full SSR Inspector/Renderer smoke tests, and documented the Design System.
 - **Test Gaps (Not Run):**
   - Browser Runtime QA for Phase 14 Inspector UI has not been executed yet.
+
+---
+
+### Phase 15 – Responsive Builder
+- **Status:** COMPLETED
+- **Documentation:** `docs/PHASE_15_RESPONSIVE_BUILDER_DOCUMENTATION.md`
+- **Summary by Group:**
+  - **Group 1 – Responsive Visibility Engine & Inspector Controls:** Implemented `setNodeVisibility` in `styleUpdateEngine.js` with History Undo/Redo, wired `Responsive Visibility` (`Desktop`, `Tablet`, `Mobile`) toggles and hidden-device alert into `AdvancedInspector.jsx`, compatible with `isNodeVisibleOnDevice` across Builder and Preview.
+  - **Group 2 – Breakpoint Bulk Reset & Copy Desktop Utilities:** Implemented `copyDesktopStylesToBreakpoint` (copying only `canUseResponsiveOverride`-allowed styles/layout) and `countBreakpointOverrides`, wired `Responsive Utilities` bar with inline confirmation (`Xác nhận` / `Hủy`) and `Reset toàn bộ {Tablet|Mobile}` in `BuilderInspector.jsx` via `resetNodeStyles`.
+  - **Group 3 – Responsive Editing UX & Public Viewport Hook:** Added device-aware visibility badges in `BuilderLeftSidebar.jsx`, UI-only `showHiddenElements` toggle in `BuilderCanvas.jsx` (forwarding through `WebsiteRenderer`, `SectionRenderer`, `BlockRenderer`, `ComponentRenderer` for `mode === "builder"` only), and SSR-safe `useViewportDevice.js` (`<=767px` mobile, `768–1080px` tablet, `>=1081px` desktop).
+  - **Group 4 – Regression & Documentation:** Verified all 14 Phase 12–15 test suites (`153/153 PASS`), lint (`0` warnings/errors), build, `git diff --check`, and documented Phase 15.
+- **Test Gaps (Not Run):**
+  - Browser Runtime QA for Phase 15 UI and live browser `resize` / `orientationchange` testing of `useViewportDevice` have not been executed yet.

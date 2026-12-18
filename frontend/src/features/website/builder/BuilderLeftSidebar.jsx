@@ -1,23 +1,26 @@
 import { useState } from "react";
-import { FiBox, FiFileText, FiInfo, FiLayers } from "react-icons/fi";
+import { FiBox, FiEye, FiEyeOff, FiFileText, FiInfo, FiLayers } from "react-icons/fi";
 import { COMPONENT_LIST } from "../registry/componentRegistry";
+import { isNodeVisibleOnDevice } from "../renderer/styleUtils";
 
 function LayerTreeNode({
     node,
     parentSectionId,
     depth,
+    device,
     selectedNodeId,
     onSelectNode
 }) {
     if (!node || typeof node !== "object") return null;
     const isSelected = selectedNodeId === node.id;
+    const isVisible = isNodeVisibleOnDevice(node.visibility, device);
     const children = Array.isArray(node.children) ? node.children : [];
 
     return (
         <div className="wb-layer-group">
             <button
                 type="button"
-                className={`wb-layer-item ${isSelected ? "is-selected" : ""}`}
+                className={`wb-layer-item ${isSelected ? "is-selected" : ""} ${!isVisible ? "is-hidden-on-device" : ""}`}
                 style={{ paddingLeft: `${12 + depth * 14}px` }}
                 onClick={() =>
                     onSelectNode({
@@ -29,7 +32,22 @@ function LayerTreeNode({
                 }
             >
                 <span className="wb-layer-item__type">{node.type}</span>
-                <span className="wb-layer-item__id">#{node.id}</span>
+                <span className="wb-layer-item__meta">
+                    <span className="wb-layer-item__id">#{node.id}</span>
+                    {!isVisible ? (
+                        <span
+                            className="wb-layer-vis-badge wb-layer-vis-badge--hidden"
+                            title={`Đang ẩn trên ${device}`}
+                        >
+                            <FiEyeOff aria-hidden="true" />
+                            <span>Ẩn</span>
+                        </span>
+                    ) : (
+                        <span className="wb-layer-vis-badge wb-layer-vis-badge--visible" title={`Hiển thị trên ${device}`}>
+                            <FiEye aria-hidden="true" />
+                        </span>
+                    )}
+                </span>
             </button>
 
             {children.map((child, idx) => (
@@ -38,6 +56,7 @@ function LayerTreeNode({
                     node={child}
                     parentSectionId={parentSectionId}
                     depth={depth + 1}
+                    device={device}
                     selectedNodeId={selectedNodeId}
                     onSelectNode={onSelectNode}
                 />
@@ -48,12 +67,14 @@ function LayerTreeNode({
 
 function BuilderLeftSidebar({
     document,
+    device = "desktop",
+    defaultTab = "elements",
     selectedNodeId,
     onSelectNode,
     onStartDragPalette,
     onEndDrag
 }) {
-    const [activeTab, setActiveTab] = useState("elements");
+    const [activeTab, setActiveTab] = useState(defaultTab);
     const [elementNotice, setElementNotice] = useState("");
 
     const sections = Array.isArray(document?.sections) ? document.sections : [];
@@ -163,12 +184,13 @@ function BuilderLeftSidebar({
                             <div className="wb-layers-tree">
                                 {sections.map((sec, idx) => {
                                     const isSelected = selectedNodeId === sec.id;
+                                    const isSecVisible = isNodeVisibleOnDevice(sec.visibility, device);
                                     const children = Array.isArray(sec.children) ? sec.children : [];
                                     return (
                                         <div key={sec.id || `layer_sec_${idx}`} className="wb-layer-section">
                                             <button
                                                 type="button"
-                                                className={`wb-layer-item wb-layer-item--section ${isSelected ? "is-selected" : ""}`}
+                                                className={`wb-layer-item wb-layer-item--section ${isSelected ? "is-selected" : ""} ${!isSecVisible ? "is-hidden-on-device" : ""}`}
                                                 onClick={() =>
                                                     onSelectNode({
                                                         kind: "section",
@@ -179,7 +201,22 @@ function BuilderLeftSidebar({
                                                 }
                                             >
                                                 <span className="wb-layer-item__type">Section {idx + 1}</span>
-                                                <span className="wb-layer-item__id">#{sec.id}</span>
+                                                <span className="wb-layer-item__meta">
+                                                    <span className="wb-layer-item__id">#{sec.id}</span>
+                                                    {!isSecVisible ? (
+                                                        <span
+                                                            className="wb-layer-vis-badge wb-layer-vis-badge--hidden"
+                                                            title={`Đang ẩn trên ${device}`}
+                                                        >
+                                                            <FiEyeOff aria-hidden="true" />
+                                                            <span>Ẩn</span>
+                                                        </span>
+                                                    ) : (
+                                                        <span className="wb-layer-vis-badge wb-layer-vis-badge--visible" title={`Hiển thị trên ${device}`}>
+                                                            <FiEye aria-hidden="true" />
+                                                        </span>
+                                                    )}
+                                                </span>
                                             </button>
 
                                             {children.map((child, cIdx) => (
@@ -188,6 +225,7 @@ function BuilderLeftSidebar({
                                                     node={child}
                                                     parentSectionId={sec.id}
                                                     depth={1}
+                                                    device={device}
                                                     selectedNodeId={selectedNodeId}
                                                     onSelectNode={onSelectNode}
                                                 />
