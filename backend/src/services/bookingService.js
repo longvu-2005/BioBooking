@@ -3,6 +3,17 @@ const { sql, getPool } = require("../config/database");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const BUSINESS_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+const hoChiMinhDateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+});
 
 const VALID_TRANSITIONS = {
     pending: ["confirmed", "cancelled"],
@@ -41,17 +52,111 @@ const formatTimeOnly = (value) => {
     return String(value).slice(0, 5);
 };
 
-const getTodayLocalDateStr = () => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
+const isValidCalendarDate = (dateStr) => {
+    if (typeof dateStr !== "string" || !DATE_REGEX.test(dateStr)) {
+        return false;
+    }
+    const [y, m, d] = dateStr.split("-").map(Number);
+    if (m < 1 || m > 12 || d < 1 || d > 31) {
+        return false;
+    }
+    const utcDate = new Date(Date.UTC(y, m - 1, d));
+    return (
+        utcDate.getUTCFullYear() === y &&
+        utcDate.getUTCMonth() === m - 1 &&
+        utcDate.getUTCDate() === d
+    );
+};
+
+const getNowInHoChiMinh = (referenceDate = new Date()) => {
+    const parts = hoChiMinhDateTimeFormatter.formatToParts(referenceDate);
+    const map = {};
+    for (const part of parts) {
+        if (part.type !== "literal") {
+            map[part.type] = part.value;
+        }
+    }
+    const hour = Number(map.hour) === 24 ? 0 : Number(map.hour);
+    const minute = Number(map.minute);
+    return {
+        dateStr: `${map.year}-${map.month}-${map.day}`,
+        minutesOfDay: hour * 60 + minute
+    };
 };
 
 const getDayOfWeekFromDateStr = (dateStr) => {
     const [y, m, d] = dateStr.split("-").map(Number);
-    return new Date(y, m - 1, d).getDay();
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+};
+
+const addDaysToDateStr = (dateStr, daysToAdd) => {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const utcDate = new Date(Date.UTC(y, m - 1, d + daysToAdd));
+    const yy = utcDate.getUTCFullYear();
+    const mm = String(utcDate.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(utcDate.getUTCDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+};
+
+const isBookingEndedInHoChiMinh = (bookingDateStr, startTimeStr, durationMinutes, nowInVn) => {
+    const startMins = toMinutes(startTimeStr);
+    const totalEndMins = startMins + Number(durationMinutes);
+    const extraDays = Math.floor(totalEndMins / 1440);
+    const endMinutesOfDay = totalEndMins % 1440;
+    const endDateStr = extraDays > 0 ? addDaysToDateStr(bookingDateStr, extraDays) : bookingDateStr;
+
+    if (nowInVn.dateStr > endDateStr) {
+        return true;
+    }
+    if (nowInVn.dateStr < endDateStr) {
+        return false;
+    }
+    return nowInVn.minutesOfDay >= endMinutesOfDay;
+};
+
+const validateBookingSlot = ({
+    bookingDate,
+    slotStart,
+    serviceDuration,
+    openMins,
+    closeMins,
+    slotInterval,
+    nowInVn
+}) => {
+    if (bookingDate < nowInVn.dateStr) {
+        return {
+            valid: false,
+            field: "bookingDate",
+            message: "Không thể đặt lịch cho ngày trong quá khứ."
+        };
+    }
+
+    if (bookingDate === nowInVn.dateStr && slotStart <= nowInVn.minutesOfDay) {
+        return {
+            valid: false,
+            field: "startTime",
+            message: "Không thể đặt lịch cho khung giờ đã qua trong ngày hôm nay."
+        };
+    }
+
+    const slotEnd = slotStart + serviceDuration;
+    if (slotStart < openMins || slotEnd > closeMins) {
+        return {
+            valid: false,
+            field: "startTime",
+            message: "Khung giờ nằm ngoài thời gian hoạt động của cửa hàng."
+        };
+    }
+
+    if (!Number.isInteger(slotInterval) || slotInterval <= 0 || (slotStart - openMins) % slotInterval !== 0) {
+        return {
+            valid: false,
+            field: "startTime",
+            message: "Khung giờ không hợp lệ theo khoảng cách khung giờ (SlotInterval) của cửa hàng."
+        };
+    }
+
+    return { valid: true, slotEnd };
 };
 
 const getOwnerProfileId = async (pool, accountId, userRole) => {
@@ -89,12 +194,12 @@ const getAvailableSlots = async (profileId, serviceId, bookingDate) => {
     if (!UUID_REGEX.test(String(serviceId || ""))) {
         throw createHttpError(400, "ServiceId không hợp lệ.", "serviceId");
     }
-    if (!DATE_REGEX.test(String(bookingDate || ""))) {
-        throw createHttpError(400, "Ngày đặt lịch phải có định dạng YYYY-MM-DD.", "bookingDate");
+    if (!isValidCalendarDate(String(bookingDate || ""))) {
+        throw createHttpError(400, "Ngày đặt lịch phải là ngày hợp lệ (YYYY-MM-DD).", "bookingDate");
     }
 
-    const todayStr = getTodayLocalDateStr();
-    if (bookingDate < todayStr) {
+    const nowInVn = getNowInHoChiMinh();
+    if (bookingDate < nowInVn.dateStr) {
         return { isDayOff: true, availableSlots: [] };
     }
 
@@ -128,6 +233,10 @@ const getAvailableSlots = async (profileId, serviceId, bookingDate) => {
     const closeMins = toMinutes(formatTimeOnly(avail.EndTime));
     const interval = Number(avail.SlotInterval);
 
+    if (!Number.isInteger(interval) || interval <= 0) {
+        return { isDayOff: true, availableSlots: [] };
+    }
+
     const bookingsResult = await pool
         .request()
         .input("ProfileId", sql.UniqueIdentifier, profileId)
@@ -145,15 +254,21 @@ const getAvailableSlots = async (profileId, serviceId, bookingDate) => {
         return { start, end: start + Number(b.DurationMinutes) };
     });
 
-    const now = new Date();
-    const currentMinutesToday = bookingDate === todayStr ? now.getHours() * 60 + now.getMinutes() : -1;
-
     const availableSlots = [];
     for (let slotStart = openMins; slotStart + serviceDuration <= closeMins; slotStart += interval) {
-        if (bookingDate === todayStr && slotStart <= currentMinutesToday) {
+        const validation = validateBookingSlot({
+            bookingDate,
+            slotStart,
+            serviceDuration,
+            openMins,
+            closeMins,
+            slotInterval: interval,
+            nowInVn
+        });
+        if (!validation.valid) {
             continue;
         }
-        const slotEnd = slotStart + serviceDuration;
+        const slotEnd = validation.slotEnd;
         const hasOverlap = occupiedRanges.some(
             (range) => slotStart < range.end && slotEnd > range.start
         );
@@ -171,15 +286,15 @@ const createBookingForProfile = async (profileId, payload) => {
     if (!UUID_REGEX.test(String(serviceId || ""))) {
         throw createHttpError(400, "Dịch vụ không hợp lệ.", "serviceId");
     }
-    if (!DATE_REGEX.test(String(bookingDate || ""))) {
+    if (!isValidCalendarDate(String(bookingDate || ""))) {
         throw createHttpError(400, "Ngày đặt lịch không hợp lệ (YYYY-MM-DD).", "bookingDate");
     }
     if (!TIME_REGEX.test(String(startTime || ""))) {
         throw createHttpError(400, "Giờ đặt lịch không hợp lệ (HH:mm).", "startTime");
     }
 
-    const todayStr = getTodayLocalDateStr();
-    if (bookingDate < todayStr) {
+    const nowBeforeTx = getNowInHoChiMinh();
+    if (bookingDate < nowBeforeTx.dateStr) {
         throw createHttpError(400, "Không thể đặt lịch cho ngày trong quá khứ.", "bookingDate");
     }
 
@@ -205,6 +320,18 @@ const createBookingForProfile = async (profileId, payload) => {
         await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
         started = true;
 
+        const profileLockRes = await new sql.Request(transaction)
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT Id
+                FROM dbo.Profiles WITH (UPDLOCK, HOLDLOCK)
+                WHERE Id = @ProfileId
+            `);
+
+        if (profileLockRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy Profile cửa hàng.");
+        }
+
         const svcRes = await new sql.Request(transaction)
             .input("Id", sql.UniqueIdentifier, serviceId)
             .input("ProfileId", sql.UniqueIdentifier, profileId)
@@ -215,14 +342,14 @@ const createBookingForProfile = async (profileId, payload) => {
         }
 
         const service = svcRes.recordset[0];
+        const serviceDuration = Number(service.DurationMinutes);
         const slotStart = toMinutes(startTime);
-        const slotEnd = slotStart + Number(service.DurationMinutes);
         const dayOfWeek = getDayOfWeekFromDateStr(bookingDate);
 
         const availRes = await new sql.Request(transaction)
             .input("ProfileId", sql.UniqueIdentifier, profileId)
             .input("DayOfWeek", sql.TinyInt, dayOfWeek)
-            .query("SELECT StartTime, EndTime, IsDayOff FROM dbo.Availabilities WHERE ProfileId = @ProfileId AND DayOfWeek = @DayOfWeek");
+            .query("SELECT StartTime, EndTime, SlotInterval, IsDayOff FROM dbo.Availabilities WHERE ProfileId = @ProfileId AND DayOfWeek = @DayOfWeek");
 
         if (availRes.recordset.length === 0 || availRes.recordset[0].IsDayOff) {
             throw createHttpError(400, "Cửa hàng không mở cửa vào ngày đã chọn.", "bookingDate");
@@ -230,10 +357,24 @@ const createBookingForProfile = async (profileId, payload) => {
 
         const openMins = toMinutes(formatTimeOnly(availRes.recordset[0].StartTime));
         const closeMins = toMinutes(formatTimeOnly(availRes.recordset[0].EndTime));
+        const slotInterval = Number(availRes.recordset[0].SlotInterval);
+        const nowInVn = getNowInHoChiMinh();
 
-        if (slotStart < openMins || slotEnd > closeMins) {
-            throw createHttpError(400, "Khung giờ nằm ngoài thời gian hoạt động của cửa hàng.", "startTime");
+        const slotValidation = validateBookingSlot({
+            bookingDate,
+            slotStart,
+            serviceDuration,
+            openMins,
+            closeMins,
+            slotInterval,
+            nowInVn
+        });
+
+        if (!slotValidation.valid) {
+            throw createHttpError(400, slotValidation.message, slotValidation.field);
         }
+
+        const slotEnd = slotValidation.slotEnd;
 
         const existingBookings = await new sql.Request(transaction)
             .input("ProfileId", sql.UniqueIdentifier, profileId)
@@ -313,7 +454,7 @@ const listOwnerBookings = async (accountId, userRole, { status = "all", date = "
         conditions.push("b.Status = @Status");
     }
 
-    if (DATE_REGEX.test(String(date || "").trim())) {
+    if (isValidCalendarDate(String(date || "").trim())) {
         request.input("BookingDate", sql.Date, date.trim());
         conditions.push("b.BookingDate = @BookingDate");
     }
@@ -354,7 +495,9 @@ const updateBookingStatus = async (accountId, userRole, bookingId, nextStatus) =
         .input("Id", sql.UniqueIdentifier, bookingId)
         .input("ProfileId", sql.UniqueIdentifier, profileId)
         .query(`
-            SELECT b.Id, b.Status, s.Name AS ServiceName
+            SELECT
+                b.Id, b.Status, b.BookingDate, b.StartTime, b.DurationMinutes,
+                s.Name AS ServiceName
             FROM dbo.Bookings b
             INNER JOIN dbo.Services s ON b.ServiceId = s.Id AND b.ProfileId = s.ProfileId
             WHERE b.Id = @Id AND b.ProfileId = @ProfileId
@@ -374,11 +517,24 @@ const updateBookingStatus = async (accountId, userRole, bookingId, nextStatus) =
         );
     }
 
+    if (nextStatus === "completed") {
+        const bookingDateStr = formatDateOnly(current.BookingDate);
+        const startTimeStr = formatTimeOnly(current.StartTime);
+        const nowInVn = getNowInHoChiMinh();
+        if (!isBookingEndedInHoChiMinh(bookingDateStr, startTimeStr, Number(current.DurationMinutes), nowInVn)) {
+            throw createHttpError(
+                400,
+                "Không thể hoàn thành lịch hẹn trước thời điểm kết thúc dịch vụ dự kiến."
+            );
+        }
+    }
+
     const updated = await pool
         .request()
         .input("Id", sql.UniqueIdentifier, bookingId)
         .input("ProfileId", sql.UniqueIdentifier, profileId)
         .input("Status", sql.VarChar(20), nextStatus)
+        .input("ExpectedStatus", sql.VarChar(20), current.Status)
         .query(`
             UPDATE dbo.Bookings
             SET Status = @Status
@@ -387,8 +543,17 @@ const updateBookingStatus = async (accountId, userRole, bookingId, nextStatus) =
                 INSERTED.CustomerName, INSERTED.CustomerPhone, INSERTED.CustomerNote,
                 INSERTED.BookingDate, INSERTED.StartTime, INSERTED.TotalPrice,
                 INSERTED.DurationMinutes, INSERTED.Status, INSERTED.CreatedAt
-            WHERE Id = @Id AND ProfileId = @ProfileId
+            WHERE Id = @Id
+              AND ProfileId = @ProfileId
+              AND Status = @ExpectedStatus
         `);
+
+    if (updated.recordset.length === 0) {
+        throw createHttpError(
+            409,
+            "Trạng thái lịch hẹn đã thay đổi bởi một thao tác khác. Vui lòng tải lại."
+        );
+    }
 
     return formatBooking({
         ...updated.recordset[0],

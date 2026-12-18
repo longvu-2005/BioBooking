@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
     FiAlertCircle,
     FiCalendar,
@@ -44,9 +44,16 @@ function BookingsPage() {
     const [errorMessage, setErrorMessage] = useState("");
     const [busyId, setBusyId] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
+    const requestIdRef = useRef(0);
+    const pendingPreserveErrorRef = useRef(false);
 
     useEffect(() => {
+        const requestId = requestIdRef.current + 1;
+        requestIdRef.current = requestId;
+        const preserveErrorForThisRequest = pendingPreserveErrorRef.current;
+        pendingPreserveErrorRef.current = false;
         const controller = new AbortController();
+
         const timerId = window.setTimeout(async () => {
             try {
                 const res = await getBookings(
@@ -57,17 +64,27 @@ function BookingsPage() {
                     },
                     controller.signal
                 );
+                if (controller.signal.aborted || requestId !== requestIdRef.current) {
+                    return;
+                }
                 setBookings(res?.data?.bookings || []);
-                setErrorMessage("");
+                if (!preserveErrorForThisRequest) {
+                    setErrorMessage("");
+                }
             } catch (error) {
-                if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
+                if (
+                    error.name === "CanceledError" ||
+                    error.code === "ERR_CANCELED" ||
+                    controller.signal.aborted ||
+                    requestId !== requestIdRef.current
+                ) {
                     return;
                 }
                 setErrorMessage(
                     error.response?.data?.message || "Không thể tải danh sách lịch hẹn."
                 );
             } finally {
-                if (!controller.signal.aborted) {
+                if (!controller.signal.aborted && requestId === requestIdRef.current) {
                     setIsLoading(false);
                 }
             }
@@ -80,6 +97,7 @@ function BookingsPage() {
     }, [statusFilter, dateFilter, searchQuery, reloadKey]);
 
     const handleRetry = useCallback(() => {
+        pendingPreserveErrorRef.current = false;
         setIsLoading(true);
         setErrorMessage("");
         setReloadKey((p) => p + 1);
@@ -97,6 +115,11 @@ function BookingsPage() {
                 );
             }
         } catch (error) {
+            if (error.response?.status === 409) {
+                requestIdRef.current += 1;
+                pendingPreserveErrorRef.current = true;
+                setReloadKey((p) => p + 1);
+            }
             setErrorMessage(
                 error.response?.data?.message || "Không thể cập nhật trạng thái lịch hẹn."
             );

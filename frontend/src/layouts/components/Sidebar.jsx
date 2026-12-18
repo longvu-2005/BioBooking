@@ -5,6 +5,7 @@ import {
     FiChevronRight,
     FiClock,
     FiGrid,
+    FiLayout,
     FiLogOut,
     FiScissors,
     FiSettings,
@@ -19,6 +20,7 @@ const NAV_ITEMS = [
     { to: "/dashboard/services", label: "Dịch vụ", icon: FiScissors },
     { to: "/dashboard/bookings", label: "Lịch hẹn", icon: FiCalendar },
     { to: "/dashboard/availability", label: "Khung giờ hoạt động", icon: FiClock },
+    { to: "/dashboard/website", label: "Website Builder", icon: FiLayout },
     { to: "/dashboard/settings", label: "Cài đặt", icon: FiSettings }
 ];
 

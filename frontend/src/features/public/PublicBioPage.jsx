@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
     FiAlertCircle,
@@ -34,9 +34,19 @@ const DAY_NAMES = {
     0: "Chủ Nhật"
 };
 
-const getTodayStr = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const hoChiMinhDateFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+});
+
+const getTodayInHoChiMinh = () => hoChiMinhDateFormatter.format(new Date());
+
+const getDayOfWeekFromDateStr = (dateStr) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || "")) return null;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 };
 
 const formatCurrencyVND = (amount) =>
@@ -51,10 +61,13 @@ function PublicBioPage() {
     const [avatarError, setAvatarError] = useState(false);
 
     const [selectedService, setSelectedService] = useState(null);
-    const [bookingDate, setBookingDate] = useState(() => getTodayStr());
+    const [bookingDate, setBookingDate] = useState(() => getTodayInHoChiMinh());
     const [slotsInfo, setSlotsInfo] = useState({ isDayOff: false, availableSlots: [] });
     const [isLoadingSlots, setIsLoadingSlots] = useState(false);
+    const [slotsError, setSlotsError] = useState("");
+    const [slotsReloadNonce, setSlotsReloadNonce] = useState(0);
     const [selectedSlot, setSelectedSlot] = useState("");
+    const slotsRequestIdRef = useRef(0);
 
     const [customerName, setCustomerName] = useState("");
     const [customerPhone, setCustomerPhone] = useState("");
@@ -94,24 +107,46 @@ function PublicBioPage() {
     }, [slug]);
 
     useEffect(() => {
-        if (!selectedService || !bookingDate || !slug) {
+        const currentServiceId = selectedService?.id;
+        if (!currentServiceId || !bookingDate || !slug) {
+            slotsRequestIdRef.current += 1;
             return undefined;
         }
 
+        const requestId = slotsRequestIdRef.current + 1;
+        slotsRequestIdRef.current = requestId;
         const controller = new AbortController();
+
         const timerId = window.setTimeout(async () => {
             setIsLoadingSlots(true);
+            setSlotsError("");
             try {
-                const res = await getPublicSlots(slug, selectedService.id, bookingDate, controller.signal);
-                setSlotsInfo(res?.data || { isDayOff: false, availableSlots: [] });
-                setSelectedSlot("");
+                const res = await getPublicSlots(slug, currentServiceId, bookingDate, controller.signal);
+                if (controller.signal.aborted || requestId !== slotsRequestIdRef.current) {
+                    return;
+                }
+                const nextSlotsInfo = res?.data || { isDayOff: false, availableSlots: [] };
+                setSlotsInfo(nextSlotsInfo);
+                setSlotsError("");
+                setSelectedSlot((prev) =>
+                    prev && nextSlotsInfo.availableSlots?.includes(prev) ? prev : ""
+                );
             } catch (error) {
-                if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
+                if (
+                    error.name === "CanceledError" ||
+                    error.code === "ERR_CANCELED" ||
+                    controller.signal.aborted ||
+                    requestId !== slotsRequestIdRef.current
+                ) {
                     return;
                 }
                 setSlotsInfo({ isDayOff: false, availableSlots: [] });
+                setSelectedSlot("");
+                setSlotsError(
+                    error.response?.data?.message || "Không thể tải khung giờ trống. Vui lòng thử lại."
+                );
             } finally {
-                if (!controller.signal.aborted) {
+                if (!controller.signal.aborted && requestId === slotsRequestIdRef.current) {
                     setIsLoadingSlots(false);
                 }
             }
@@ -121,15 +156,48 @@ function PublicBioPage() {
             window.clearTimeout(timerId);
             controller.abort();
         };
-    }, [slug, selectedService, bookingDate]);
+    }, [slug, selectedService, bookingDate, slotsReloadNonce]);
+
+    const handleSelectService = (svc) => {
+        slotsRequestIdRef.current += 1;
+        setSelectedService(svc);
+        setSelectedSlot("");
+        setSubmitError("");
+        setSlotsError("");
+        if (bookingDate) {
+            setIsLoadingSlots(true);
+        } else {
+            setSlotsInfo({ isDayOff: false, availableSlots: [] });
+            setIsLoadingSlots(false);
+        }
+    };
+
+    const handleDateChange = (nextDate) => {
+        slotsRequestIdRef.current += 1;
+        setBookingDate(nextDate);
+        setSelectedSlot("");
+        setSubmitError("");
+        setSlotsError("");
+        if (!nextDate) {
+            setSlotsInfo({ isDayOff: false, availableSlots: [] });
+            setIsLoadingSlots(false);
+        } else if (selectedService) {
+            setIsLoadingSlots(true);
+        }
+    };
 
     const handleBookingSubmit = async (e) => {
         e.preventDefault();
-        if (isSubmitting || !selectedService) return;
+        if (isSubmitting || isLoadingSlots || !selectedService) return;
 
         setSubmitError("");
-        if (!selectedSlot) {
-            setSubmitError("Vui lòng chọn khung giờ đặt lịch.");
+        if (!bookingDate) {
+            setSubmitError("Vui lòng chọn ngày đặt lịch.");
+            return;
+        }
+        if (!selectedSlot || !slotsInfo.availableSlots.includes(selectedSlot)) {
+            setSelectedSlot("");
+            setSubmitError("Vui lòng chọn khung giờ đặt lịch hợp lệ.");
             return;
         }
         if (!customerName.trim()) {
@@ -153,9 +221,19 @@ function PublicBioPage() {
             });
             setConfirmedBooking(res?.data?.booking || null);
         } catch (error) {
-            setSubmitError(
-                error.response?.data?.message || "Đặt lịch thất bại. Vui lòng thử lại."
-            );
+            const status = error.response?.status;
+            const message = error.response?.data?.message;
+            if (status === 409) {
+                setSelectedSlot("");
+                setIsLoadingSlots(true);
+                setSlotsError("");
+                setSlotsReloadNonce((prev) => prev + 1);
+                setSubmitError(
+                    message || "Khung giờ này vừa có người đặt. Vui lòng chọn khung giờ khác."
+                );
+            } else {
+                setSubmitError(message || "Đặt lịch thất bại. Vui lòng thử lại.");
+            }
         } finally {
             setIsSubmitting(false);
         }
@@ -185,6 +263,14 @@ function PublicBioPage() {
     const palette = THEME_PALETTES[profile.themeColor] || THEME_PALETTES.pink;
     const initial = profile.shopName.trim().charAt(0).toUpperCase();
     const showAvatar = Boolean(profile.avatarUrl) && !avatarError;
+    const todayInVn = getTodayInHoChiMinh();
+    const selectedDayOfWeek = getDayOfWeekFromDateStr(bookingDate);
+    const selectedDayAvailability =
+        selectedDayOfWeek !== null
+            ? availabilities.find((a) => Number(a.dayOfWeek) === selectedDayOfWeek)
+            : null;
+    const isAvailabilityUnconfigured =
+        Boolean(bookingDate) && (availabilities.length === 0 || !selectedDayAvailability);
 
     return (
         <div className="pub-page" style={{ "--pub-accent": palette.accent, "--pub-soft": palette.soft, "--pub-text": palette.text }}>
@@ -273,10 +359,7 @@ function PublicBioPage() {
                                                 key={svc.id}
                                                 type="button"
                                                 className={`pub-service-item ${isSelected ? "is-selected" : ""}`}
-                                                onClick={() => {
-                                                    setSelectedService(svc);
-                                                    setSubmitError("");
-                                                }}
+                                                onClick={() => handleSelectService(svc)}
                                             >
                                                 <div className="pub-service-item__info">
                                                     <div className="pub-service-item__name">{svc.name}</div>
@@ -309,15 +392,37 @@ function PublicBioPage() {
                                     <input
                                         id="pub-date"
                                         type="date"
-                                        min={getTodayStr()}
+                                        min={todayInVn}
                                         value={bookingDate}
-                                        onChange={(e) => setBookingDate(e.target.value)}
+                                        onChange={(e) => handleDateChange(e.target.value)}
                                     />
                                 </div>
 
                                 <div className="pub-slots-wrap">
                                     {isLoadingSlots ? (
                                         <p className="pub-muted">Đang kiểm tra khung giờ trống...</p>
+                                    ) : slotsError ? (
+                                        <div className="pub-slots-error" role="alert">
+                                            <div className="pub-slots-error__msg">
+                                                <FiAlertCircle />
+                                                <span>{slotsError}</span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                className="pub-retry-btn"
+                                                onClick={() => {
+                                                    setIsLoadingSlots(true);
+                                                    setSlotsError("");
+                                                    setSlotsReloadNonce((prev) => prev + 1);
+                                                }}
+                                            >
+                                                Thử lại
+                                            </button>
+                                        </div>
+                                    ) : !bookingDate ? (
+                                        <p className="pub-muted">Vui lòng chọn ngày hẹn.</p>
+                                    ) : isAvailabilityUnconfigured ? (
+                                        <p className="pub-muted">Cửa hàng chưa cấu hình khung giờ hoạt động cho ngày này.</p>
                                     ) : slotsInfo.isDayOff ? (
                                         <p className="pub-muted">Cửa hàng nghỉ vào ngày này.</p>
                                     ) : slotsInfo.availableSlots.length === 0 ? (
@@ -329,7 +434,10 @@ function PublicBioPage() {
                                                     key={slot}
                                                     type="button"
                                                     className={`pub-slot-btn ${selectedSlot === slot ? "is-selected" : ""}`}
-                                                    onClick={() => setSelectedSlot(slot)}
+                                                    onClick={() => {
+                                                        setSelectedSlot(slot);
+                                                        setSubmitError("");
+                                                    }}
                                                 >
                                                     {slot}
                                                 </button>
@@ -370,7 +478,7 @@ function PublicBioPage() {
                                         disabled={isSubmitting}
                                     />
 
-                                    <button type="submit" className="pub-primary-btn" disabled={isSubmitting}>
+                                    <button type="submit" className="pub-primary-btn" disabled={isSubmitting || isLoadingSlots}>
                                         {isSubmitting ? "Đang gửi yêu cầu..." : "Xác nhận đặt lịch"}
                                     </button>
                                 </form>

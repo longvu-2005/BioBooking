@@ -1,0 +1,201 @@
+import { useState } from "react";
+import { FiBox, FiFileText, FiInfo, FiLayers } from "react-icons/fi";
+import { COMPONENT_LIST } from "../registry/componentRegistry";
+
+function LayerTreeNode({
+    node,
+    parentSectionId,
+    depth,
+    selectedNodeId,
+    onSelectNode
+}) {
+    if (!node || typeof node !== "object") return null;
+    const isSelected = selectedNodeId === node.id;
+    const children = Array.isArray(node.children) ? node.children : [];
+
+    return (
+        <div className="wb-layer-group">
+            <button
+                type="button"
+                className={`wb-layer-item ${isSelected ? "is-selected" : ""}`}
+                style={{ paddingLeft: `${12 + depth * 14}px` }}
+                onClick={() =>
+                    onSelectNode({
+                        kind: "component",
+                        id: node.id,
+                        parentSectionId,
+                        node
+                    })
+                }
+            >
+                <span className="wb-layer-item__type">{node.type}</span>
+                <span className="wb-layer-item__id">#{node.id}</span>
+            </button>
+
+            {children.map((child, idx) => (
+                <LayerTreeNode
+                    key={child?.id || `${node.id}_child_${idx}`}
+                    node={child}
+                    parentSectionId={parentSectionId}
+                    depth={depth + 1}
+                    selectedNodeId={selectedNodeId}
+                    onSelectNode={onSelectNode}
+                />
+            ))}
+        </div>
+    );
+}
+
+function BuilderLeftSidebar({ document, selectedNodeId, onSelectNode }) {
+    const [activeTab, setActiveTab] = useState("elements");
+    const [elementNotice, setElementNotice] = useState("");
+
+    const sections = Array.isArray(document?.sections) ? document.sections : [];
+
+    return (
+        <aside className="wb-left-sidebar" aria-label="Builder Sidebar">
+            <div className="wb-panel-tabs" role="tablist">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "elements"}
+                    className={`wb-panel-tab ${activeTab === "elements" ? "is-active" : ""}`}
+                    onClick={() => setActiveTab("elements")}
+                >
+                    <FiBox />
+                    <span>Elements</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "layers"}
+                    className={`wb-panel-tab ${activeTab === "layers" ? "is-active" : ""}`}
+                    onClick={() => setActiveTab("layers")}
+                >
+                    <FiLayers />
+                    <span>Layers</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "templates"}
+                    className={`wb-panel-tab ${activeTab === "templates" ? "is-active" : ""}`}
+                    onClick={() => setActiveTab("templates")}
+                >
+                    <FiFileText />
+                    <span>Templates</span>
+                </button>
+            </div>
+
+            <div className="wb-panel-body">
+                {activeTab === "elements" && (
+                    <div className="wb-elements-pane">
+                        {elementNotice && (
+                            <div className="wb-info-banner">
+                                <FiInfo />
+                                <span>{elementNotice}</span>
+                            </div>
+                        )}
+
+                        <div className="wb-elements-list">
+                            {COMPONENT_LIST.map((item) => {
+                                const Icon = item.icon;
+                                return (
+                                    <button
+                                        key={item.type}
+                                        type="button"
+                                        className="wb-element-card"
+                                        onClick={() =>
+                                            setElementNotice(
+                                                `Đã chọn "${item.label}" (${item.type}). Thao tác kéo thả/thêm vào Canvas sẽ được hỗ trợ ở Phase 13.`
+                                            )
+                                        }
+                                    >
+                                        <span className="wb-element-card__icon">
+                                            <Icon />
+                                        </span>
+                                        <div className="wb-element-card__info">
+                                            <div className="wb-element-card__title">{item.label}</div>
+                                            <div className="wb-element-card__desc">{item.description}</div>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                {activeTab === "layers" && (
+                    <div className="wb-layers-pane">
+                        <div className="wb-layers-root">
+                            <strong>Page:</strong> {document?.pageMeta?.title || "Untitled Page"}
+                        </div>
+
+                        {sections.length === 0 ? (
+                            <div className="wb-panel-empty">Trang chưa có Section nào.</div>
+                        ) : (
+                            <div className="wb-layers-tree">
+                                {sections.map((sec, idx) => {
+                                    const isSelected = selectedNodeId === sec.id;
+                                    const children = Array.isArray(sec.children) ? sec.children : [];
+                                    return (
+                                        <div key={sec.id || `layer_sec_${idx}`} className="wb-layer-section">
+                                            <button
+                                                type="button"
+                                                className={`wb-layer-item wb-layer-item--section ${isSelected ? "is-selected" : ""}`}
+                                                onClick={() =>
+                                                    onSelectNode({
+                                                        kind: "section",
+                                                        id: sec.id,
+                                                        parentSectionId: null,
+                                                        node: sec
+                                                    })
+                                                }
+                                            >
+                                                <span className="wb-layer-item__type">Section {idx + 1}</span>
+                                                <span className="wb-layer-item__id">#{sec.id}</span>
+                                            </button>
+
+                                            {children.map((child, cIdx) => (
+                                                <LayerTreeNode
+                                                    key={child?.id || `layer_child_${idx}_${cIdx}`}
+                                                    node={child}
+                                                    parentSectionId={sec.id}
+                                                    depth={1}
+                                                    selectedNodeId={selectedNodeId}
+                                                    onSelectNode={onSelectNode}
+                                                />
+                                            ))}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {activeTab === "templates" && (
+                    <div className="wb-templates-pane">
+                        <div className="wb-template-card">
+                            <div className="wb-template-card__top">
+                                <strong>Blank Page</strong>
+                                <span className="wb-badge wb-badge--draft">Mặc định</span>
+                            </div>
+                            <p>Trang trắng khởi đầu theo cấu trúc chuẩn schema v1.</p>
+                        </div>
+
+                        <div className="wb-template-card wb-template-card--soon">
+                            <div className="wb-template-card__top">
+                                <strong>Thư viện mẫu Nail / Spa / Salon</strong>
+                                <span className="wb-badge wb-badge--bio">Coming Soon</span>
+                            </div>
+                            <p>Mẫu giao diện dựng sẵn sẽ được bổ sung trong giai đoạn tiếp theo.</p>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </aside>
+    );
+}
+
+export default BuilderLeftSidebar;

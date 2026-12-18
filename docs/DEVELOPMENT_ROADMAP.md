@@ -44,3 +44,26 @@
 - **Status:** COMPLETED
 - **Backend APIs (`/api/admin`):** `GET /overview`, `GET /owners`, `PATCH /owners/:id/toggle-active`, `GET /shops` (`403` for non-admin).
 - **Frontend:** `AdminDashboardPage.jsx` (`/admin`).
+
+---
+
+### Phase 11 – Booking Engine Reliability & Business Rules
+- **Status:** COMPLETED
+- **Summary by Group:**
+  - **Group 1 – Backend Booking Validation & Lifecycle:** Standardized `Asia/Ho_Chi_Minh` date/time and calendar date validation (`isValidCalendarDate`, `getNowInHoChiMinh`, `isBookingEndedInHoChiMinh`), unified `validateBookingSlot` between `GET /api/public/:slug/slots` and `POST /api/public/:slug/bookings` (enforcing `SlotInterval` from `openMins`, closing boundary, and past-slot rejection), added shop-level `dbo.Profiles WITH (UPDLOCK, HOLDLOCK)` lock inside `SERIALIZABLE` transaction, enforced `completed` only at/after expected service end time, and added optimistic concurrency (`AND Status = @ExpectedStatus`) returning `409` on concurrent `updateBookingStatus`.
+  - **Group 2 – Frontend Booking Experience:** Updated `PublicBioPage.jsx` & `PublicBioPage.css` to clear `selectedSlot` immediately on service/date change, prevent stale slot overwrites via `slotsRequestIdRef` + `AbortController`, distinguish loading / API error (with Retry) / unconfigured availability / day off / no slots, block invalid submissions, and recover from `409` by clearing `selectedSlot`, reloading slots, and preserving customer inputs.
+  - **Group 3 – Integration & API Contract:** Verified end-to-end contract parity across `publicService`, `bookingService`, `PublicBioPage.jsx`, and `BookingsPage.jsx`; updated `BookingsPage.jsx` to reload bookings on HTTP `409` using request-ID-bound `pendingPreserveErrorRef` so stale booking state is replaced while keeping the conflict alert visible.
+  - **Group 4 – Business Testing & Concurrency:** Executed controlled boundary unit tests (`test-phase11-group4-unit.js`) and isolated SQL Server (`BioBookingDB`) integration & concurrency tests (`test-phase11-group4-sqlserver.js`) with strict ID-only transactional cleanup.
+  - **Group 5 – Regression & Documentation:** Re-verified all business rules, syntax/lint/build/diff checks, call sites, and updated roadmap documentation.
+- **Verified Group 4 Test Results:**
+  - Calendar date validation (valid end-of-month/year dates accepted; invalid dates like `2026-02-29`, `2026-02-30`, `2026-04-31` rejected `400`) and `Asia/Ho_Chi_Minh` past/exact-now/future time boundaries.
+  - `SlotInterval` calculated from `openMins` (e.g., `09:15` open + `30m` interval), business hours (`< openMins` / `> closeMins` rejected `400`, ending exactly at `closeMins` allowed), and `IsDayOff = 1` handling.
+  - `pending` and `confirmed` hold slots (blocking overlapping bookings with `409`); `cancelled` releases slots; adjacent bookings succeed.
+  - Repeated same-slot concurrency (3 rounds × 5 concurrent requests): `1` success + `4` HTTP `409` per round, `0` SQL Deadlock `1205`, verified by independent `SELECT COUNT(*)`.
+  - Concurrent adjacent slots (`13:15` & `14:15` with 60m duration): both succeeded (`2/2`).
+  - Concurrent `updateBookingStatus` (`confirmed -> completed` vs `cancelled`): `1` success + `1` HTTP `409`, verified by independent `SELECT Status`; `completed` immutability enforced.
+  - Database baseline counts verified identical before and after strict ID-only cleanup.
+- **Test Gaps (Not Run):**
+  - Browser E2E tests for `PublicBioPage` and `BookingsPage` have not been executed.
+  - HTTP E2E tests through live Express routes for Phase 11 have not been executed.
+  - Email/notification flows and features outside Phase 11 scope were not part of this phase.

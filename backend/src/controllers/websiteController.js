@@ -1,0 +1,91 @@
+const websiteService = require("../services/websiteService");
+
+const getMySite = async (req, res, next) => {
+    try {
+        const site = await websiteService.getMySite(req.user.id, req.user.role);
+        return res.status(200).json({ success: true, data: { site } });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const createMySite = async (req, res, next) => {
+    try {
+        const site = await websiteService.createMySite(req.user.id, req.user.role, req.body || {});
+        return res.status(201).json({
+            success: true,
+            message: "Khởi tạo Website Site thành công.",
+            data: { site }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const listMyPages = async (req, res, next) => {
+    try {
+        const pages = await websiteService.listMyPages(req.user.id, req.user.role);
+        return res.status(200).json({ success: true, data: { pages } });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const createPage = async (req, res, next) => {
+    try {
+        const page = await websiteService.createPage(req.user.id, req.user.role, req.body || {});
+        return res.status(201).json({
+            success: true,
+            message: "Tạo trang website thành công.",
+            data: { page }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getPageById = async (req, res, next) => {
+    try {
+        const page = await websiteService.getPageById(req.user.id, req.user.role, req.params.pageId);
+        return res.status(200).json({ success: true, data: { page } });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const savePageDraft = async (req, res, next) => {
+    try {
+        const page = await websiteService.savePageDraft(
+            req.user.id,
+            req.user.role,
+            req.params.pageId,
+            req.body || {}
+        );
+        return res.status(200).json({
+            success: true,
+            message: "Lưu bản nháp thành công.",
+            data: { page }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getPagePreview = async (req, res, next) => {
+    try {
+        const preview = await websiteService.getPagePreview(req.user.id, req.user.role, req.params.pageId);
+        return res.status(200).json({ success: true, data: preview });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+module.exports = {
+    getMySite,
+    createMySite,
+    listMyPages,
+    createPage,
+    getPageById,
+    savePageDraft,
+    getPagePreview
+};

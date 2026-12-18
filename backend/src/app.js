@@ -10,11 +10,13 @@ const bookingRoutes = require("./routes/bookingRoutes");
 const publicRoutes = require("./routes/publicRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const websiteRoutes = require("./routes/websiteRoutes");
 const { notFoundHandler, errorHandler } = require("./middlewares/errorHandler");
 
 const app = express();
 
 app.use(cors());
+app.use("/api/website", express.json({ limit: "600kb" }), websiteRoutes);
 app.use(express.json());
 
 app.use("/api/health", healthRoutes);

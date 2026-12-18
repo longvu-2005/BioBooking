@@ -11,6 +11,8 @@ import ProfileManagementPage from "../features/profile/ProfileManagementPage";
 import PublicBioPage from "../features/public/PublicBioPage";
 import ServicesPage from "../features/services/ServicesPage";
 import SettingsPage from "../features/settings/SettingsPage";
+import WebsitePagesPage from "../features/website/WebsitePagesPage";
+import WebsiteBuilderPage from "../features/website/builder/WebsiteBuilderPage";
 import DashboardLayout from "../layouts/DashboardLayout";
 import NotFoundPage from "../pages/NotFoundPage";
 import ProtectedRoute from "./ProtectedRoute";
@@ -75,7 +77,17 @@ function AppRoutes() {
                     <Route path="bookings" element={<BookingsPage />} />
                     <Route path="availability" element={<AvailabilityPage />} />
                     <Route path="settings" element={<SettingsPage />} />
+                    <Route path="website" element={<WebsitePagesPage />} />
+                    <Route path="website/pages" element={<WebsitePagesPage />} />
                 </Route>
+                <Route
+                    path="/dashboard/website/builder/:pageId"
+                    element={
+                        <ProtectedRoute mode="dashboard" ownerOnly>
+                            <WebsiteBuilderPage />
+                        </ProtectedRoute>
+                    }
+                />
                 <Route path="/public/:slug" element={<PublicBioPage />} />
                 <Route path="*" element={<NotFoundPage />} />
             </Routes>
