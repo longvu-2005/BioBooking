@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiCheckCircle, FiRefreshCw } from "react-icons/fi";
+import { useAuth } from "../../../hooks/useAuth";
+import AiAssistantPanel from "../ai/AiAssistantPanel";
 import {
+    createPage,
     formatVersioningApiError,
     getPageById,
     getPagePreview,
@@ -10,6 +13,10 @@ import {
     savePageDraft,
     unpublishPage
 } from "../../../services/websiteService";
+import {
+    executeApplyProposalToCurrentPage,
+    executeCreateNewPageFromProposal
+} from "../ai/aiProposalApplyEngine";
 import {
     addEmptySection,
     canDropIntoTarget,
@@ -62,8 +69,10 @@ import "./WebsiteBuilderPage.css";
 function WebsiteBuilderPage() {
     const { pageId } = useParams();
     const navigate = useNavigate();
+    const { profile } = useAuth();
 
     const [page, setPage] = useState(null);
+    const [isAiPanelOpen, setIsAiPanelOpen] = useState(false);
     const [history, setHistory] = useState(() => createHistoryState(null));
     const draftJson = history.present;
     const [device, setDevice] = useState("desktop");
@@ -340,6 +349,64 @@ function WebsiteBuilderPage() {
         } finally {
             setIsRestoring(false);
         }
+    };
+
+    const handleApplyAiProposal = async (proposal) => {
+        if (!page || isSaving) return { skipped: true };
+        setSaveErrorState(null);
+        setActionError("");
+        setActionSuccess("");
+
+        const result = await executeApplyProposalToCurrentPage({
+            proposal,
+            page,
+            history,
+            isApplying: false,
+            isSaving,
+            savePageDraftFn: savePageDraft,
+            formatErrorFn: formatVersioningApiError
+        });
+
+        if (result.ok) {
+            setHistory(result.nextHistory);
+            setSelectedNode((prev) => resolveSelectedNode(result.appliedDocument, prev));
+            setPage((prev) => ({
+                ...prev,
+                ...(result.updatedPage || {}),
+                draftVersion: result.nextDraftVersion,
+                draftJson: result.appliedDocument
+            }));
+            setSavedSnapshotJson(result.savedSnapshotJson);
+            setActionSuccess(
+                `Đã áp dụng đề xuất AI vào Builder và lưu bản nháp v${result.nextDraftVersion}.`
+            );
+        } else if (!result.skipped) {
+            if (result.errorKind === "conflict") {
+                setSaveErrorState("conflict");
+            }
+            setActionError(result.message);
+        }
+        return result;
+    };
+
+    const handleCreatePageFromAiProposal = async ({ proposal, name, slug }) => {
+        setActionError("");
+        setActionSuccess("");
+        const result = await executeCreateNewPageFromProposal({
+            proposal,
+            name,
+            slug,
+            isApplying: false,
+            createPageFn: createPage,
+            formatErrorFn: formatVersioningApiError
+        });
+        if (result.ok && result.createdPage?.id) {
+            setActionSuccess(`Đã tạo trang mới '${result.createdPage.name}' từ đề xuất AI.`);
+            navigate(`/dashboard/website/builder/${result.createdPage.id}`);
+        } else if (!result.skipped) {
+            setActionError(result.message);
+        }
+        return result;
     };
 
     const handleTogglePreview = async () => {
@@ -972,6 +1039,8 @@ function WebsiteBuilderPage() {
                 canRedo={canRedo}
                 onUndo={handleUndo}
                 onRedo={handleRedo}
+                isAiPanelOpen={isAiPanelOpen}
+                onToggleAiPanel={() => setIsAiPanelOpen((v) => !v)}
             />
 
             {(actionError || actionSuccess) && (
@@ -1115,6 +1184,19 @@ function WebsiteBuilderPage() {
                 error={unpublishError}
                 onClose={() => !isUnpublishing && setShowUnpublishModal(false)}
                 onConfirm={handleConfirmUnpublish}
+            />
+
+            <AiAssistantPanel
+                key={page?.id || "no-page"}
+                isOpen={isAiPanelOpen}
+                onClose={() => setIsAiPanelOpen(false)}
+                page={page}
+                businessType={profile?.businessType || "spa_salon"}
+                device={device}
+                liveData={liveData}
+                onReloadDraft={triggerReload}
+                onApplyProposal={handleApplyAiProposal}
+                onCreateNewPageFromProposal={handleCreatePageFromAiProposal}
             />
         </div>
     );

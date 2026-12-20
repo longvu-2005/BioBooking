@@ -1,6 +1,7 @@
 const express = require("express");
 const websiteController = require("../controllers/websiteController");
 const websiteAssetController = require("../controllers/websiteAssetController");
+const websiteAiRoutes = require("./websiteAiRoutes");
 const { authenticate } = require("../middlewares/authMiddleware");
 const { singleAssetUploadMiddleware } = require("../middlewares/assetUploadMiddleware");
 
@@ -19,6 +20,8 @@ router.get(
 );
 
 router.use(authenticate);
+
+router.use("/ai", websiteAiRoutes);
 
 router.get("/sites/me", websiteController.getMySite);
 router.post("/sites", websiteController.createMySite);

@@ -9,7 +9,8 @@ import {
     FiSave,
     FiSmartphone,
     FiTablet,
-    FiUploadCloud
+    FiUploadCloud,
+    FiZap
 } from "react-icons/fi";
 import { derivePublishedStatus } from "../engine/versioningActions";
 
@@ -34,7 +35,9 @@ function BuilderToolbar({
     canUndo = false,
     canRedo = false,
     onUndo,
-    onRedo
+    onRedo,
+    isAiPanelOpen = false,
+    onToggleAiPanel
 }) {
     const publishedStatus = derivePublishedStatus({
         page,
@@ -141,6 +144,19 @@ function BuilderToolbar({
             </div>
 
             <div className="wb-toolbar__right">
+                {onToggleAiPanel && (
+                    <button
+                        type="button"
+                        className={`wb-tool-btn ${isAiPanelOpen ? "is-active" : ""}`}
+                        onClick={onToggleAiPanel}
+                        disabled={!page}
+                        title="Mở AI Website Assistant"
+                    >
+                        <FiZap />
+                        <span>AI Assistant</span>
+                    </button>
+                )}
+
                 <button
                     type="button"
                     className={`wb-tool-btn ${isPreviewMode ? "is-active" : ""}`}

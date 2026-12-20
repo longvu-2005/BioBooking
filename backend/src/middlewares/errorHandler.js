@@ -14,7 +14,19 @@ const SAFE_APP_CODES = new Set([
     "TABLE_IN_USE",
     "NO_AVAILABLE_TABLE",
     "RESERVATION_STATUS_CONFLICT",
-    "RATE_LIMITED"
+    "RATE_LIMITED",
+    "AI_PROVIDER_NOT_CONFIGURED",
+    "AI_INVALID_API_KEY",
+    "AI_QUOTA_EXCEEDED",
+    "AI_RATE_LIMITED",
+    "AI_TIMEOUT",
+    "AI_NETWORK_ERROR",
+    "AI_PROVIDER_UNAVAILABLE",
+    "AI_INVALID_RESPONSE",
+    "AI_JSON_PARSE_ERROR",
+    "AI_SAFETY_BLOCKED",
+    "AI_INPUT_TOO_LARGE",
+    "AI_UNSUPPORTED_PROVIDER"
 ]);
 
 const ALLOWED_LEGACY_CLIENT_STATUSES = new Set([400, 401, 403, 404, 409, 429]);
@@ -42,7 +54,8 @@ const isControlledOperationalError = (err) => {
 
     const isAllowedStatus =
         (Number.isInteger(err.statusCode) && err.statusCode >= 400 && err.statusCode <= 499) ||
-        err.statusCode === 503;
+        err.statusCode === 503 ||
+        err.statusCode === 504;
 
     if (!isAllowedStatus) {
         return false;
