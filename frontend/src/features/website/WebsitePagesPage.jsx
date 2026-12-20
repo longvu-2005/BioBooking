@@ -9,10 +9,9 @@ import {
     FiRefreshCw
 } from "react-icons/fi";
 import { useAuth } from "../../hooks/useAuth";
-import { createMySite, createPage, getMySite, listMyPages } from "../../services/websiteService";
+import { createMySite, getMySite, listMyPages } from "../../services/websiteService";
+import CreatePageModal from "./CreatePageModal";
 import "./WebsitePagesPage.css";
-
-const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function WebsitePagesPage() {
     const navigate = useNavigate();
@@ -32,13 +31,6 @@ function WebsitePagesPage() {
 
     // Page creation modal state
     const [showCreatePage, setShowCreatePage] = useState(false);
-    const [pageType, setPageType] = useState("bio");
-    const [pageName, setPageName] = useState("");
-    const [pageSlug, setPageSlug] = useState("");
-    const [pageSeoDesc, setPageSeoDesc] = useState("");
-    const [isHome, setIsHome] = useState(false);
-    const [isCreatingPage, setIsCreatingPage] = useState(false);
-    const [pageFormError, setPageFormError] = useState("");
 
     const hasBioPage = pages.some((p) => p.pageType === "bio");
 
@@ -104,52 +96,15 @@ function WebsitePagesPage() {
     };
 
     const handleOpenCreateModal = () => {
-        const defaultType = hasBioPage ? "landing" : "bio";
-        setPageType(defaultType);
-        setPageName(defaultType === "bio" ? "Trang đặt lịch chính" : "");
-        setPageSlug(defaultType === "bio" ? "home" : "");
-        setPageSeoDesc("");
-        setIsHome(defaultType === "bio");
-        setPageFormError("");
         setShowCreatePage(true);
     };
 
-    const handleCreatePage = async (e) => {
-        e.preventDefault();
-        setPageFormError("");
-
-        const trimmedName = pageName.trim();
-        const normalizedSlug = pageSlug.trim().toLowerCase();
-
-        if (!trimmedName) {
-            setPageFormError("Vui lòng nhập tên trang.");
-            return;
-        }
-        if (!normalizedSlug || !SLUG_REGEX.test(normalizedSlug)) {
-            setPageFormError("Slug chỉ được chứa chữ thường, số và dấu gạch ngang (ví dụ: khuyen-mai).");
-            return;
-        }
-
-        setIsCreatingPage(true);
-        try {
-            const res = await createPage({
-                pageType,
-                name: trimmedName,
-                slug: normalizedSlug,
-                seoDescription: pageSeoDesc.trim() || undefined,
-                isHome: pageType === "bio" ? isHome : false
-            });
-            const created = res?.data?.page;
-            setShowCreatePage(false);
-            if (created?.id) {
-                navigate(`/dashboard/website/builder/${created.id}`);
-            } else {
-                triggerReload();
-            }
-        } catch (err) {
-            setPageFormError(err.response?.data?.message || "Không thể tạo trang mới.");
-        } finally {
-            setIsCreatingPage(false);
+    const handlePageCreated = (created) => {
+        setShowCreatePage(false);
+        if (created?.id) {
+            navigate(`/dashboard/website/builder/${created.id}`);
+        } else {
+            triggerReload();
         }
     };
 
@@ -267,98 +222,13 @@ function WebsitePagesPage() {
                 </div>
             )}
 
-            {showCreatePage && (
-                <div className="wb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="create-page-title">
-                    <div className="wb-modal">
-                        <h3 id="create-page-title">Tạo trang website mới</h3>
-                        {pageFormError && (
-                            <div className="wb-form-error" role="alert">
-                                <FiAlertCircle /> {pageFormError}
-                            </div>
-                        )}
-                        <form onSubmit={handleCreatePage} className="wb-modal-form">
-                            <div className="wb-field">
-                                <label htmlFor="pageType">Loại trang</label>
-                                <select
-                                    id="pageType"
-                                    value={pageType}
-                                    onChange={(e) => {
-                                        const next = e.target.value;
-                                        setPageType(next);
-                                        if (next !== "bio") setIsHome(false);
-                                    }}
-                                >
-                                    {!hasBioPage && <option value="bio">Bio / Booking Page (Mỗi site tối đa 1)</option>}
-                                    <option value="landing">Landing Page</option>
-                                </select>
-                            </div>
-
-                            <div className="wb-field">
-                                <label htmlFor="pageName">Tên trang</label>
-                                <input
-                                    id="pageName"
-                                    type="text"
-                                    maxLength={200}
-                                    value={pageName}
-                                    onChange={(e) => setPageName(e.target.value)}
-                                    placeholder="Ví dụ: Khuyến mãi mùa hè"
-                                    required
-                                />
-                            </div>
-
-                            <div className="wb-field">
-                                <label htmlFor="pageSlug">Slug URL</label>
-                                <input
-                                    id="pageSlug"
-                                    type="text"
-                                    maxLength={100}
-                                    value={pageSlug}
-                                    onChange={(e) => setPageSlug(e.target.value)}
-                                    placeholder="vi-du: khuyen-mai-he"
-                                    required
-                                />
-                            </div>
-
-                            <div className="wb-field">
-                                <label htmlFor="pageSeoDesc">Mô tả SEO (tuỳ chọn)</label>
-                                <input
-                                    id="pageSeoDesc"
-                                    type="text"
-                                    maxLength={500}
-                                    value={pageSeoDesc}
-                                    onChange={(e) => setPageSeoDesc(e.target.value)}
-                                    placeholder="Mô tả ngắn gọn nội dung trang"
-                                />
-                            </div>
-
-                            {pageType === "bio" && (
-                                <label className="wb-checkbox">
-                                    <input
-                                        type="checkbox"
-                                        checked={isHome}
-                                        onChange={(e) => setIsHome(e.target.checked)}
-                                    />
-                                    <span>Đặt làm trang chủ (Home Page)</span>
-                                </label>
-                            )}
-
-                            <div className="wb-modal-actions">
-                                <button
-                                    type="button"
-                                    className="wb-btn-secondary"
-                                    onClick={() => setShowCreatePage(false)}
-                                    disabled={isCreatingPage}
-                                >
-                                    Hủy
-                                </button>
-                                <button type="submit" className="wb-btn-primary" disabled={isCreatingPage}>
-                                    {isCreatingPage ? "Đang tạo..." : "Tạo & Mở Builder"}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <CreatePageModal
+                isOpen={showCreatePage}
+                site={site}
+                hasBioPage={hasBioPage}
+                onClose={() => setShowCreatePage(false)}
+                onCreated={handlePageCreated}
+            />
         </div>
     );
 }

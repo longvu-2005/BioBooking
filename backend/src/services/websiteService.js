@@ -1,5 +1,10 @@
 const { sql, getPool } = require("../config/database");
 const { validateWebsiteDocument, createDefaultDocument } = require("../website/documentValidator");
+const { TEMPLATE_CATEGORIES } = require("../website/templates/templateValidator");
+const { instantiateTemplateDocument } = require("../website/templates/templateInstantiator");
+const { systemTemplateRegistry } = require("../website/templates/templateRegistry");
+const { validateDocumentAssetOwnership } = require("../website/assets/assetOwnershipValidator");
+const { buildAssetsMapForSite } = require("./websiteAssetService");
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -179,8 +184,8 @@ const listMyPages = async (accountId, userRole) => {
     return res.recordset.map(formatPageSummary);
 };
 
-const createPage = async (accountId, userRole, payload = {}) => {
-    const { pageType, name, slug, seoDescription, isHome = false, draftJson } = payload;
+const validateAndNormalizePageInput = (payload = {}) => {
+    const { pageType, name, slug, seoDescription, isHome = false } = payload;
 
     if (!["bio", "landing"].includes(pageType)) {
         throw createHttpError(400, "Loại trang phải là 'bio' hoặc 'landing'.", "pageType");
@@ -206,30 +211,26 @@ const createPage = async (accountId, userRole, payload = {}) => {
             ? seoDescription.trim().slice(0, 500)
             : null;
 
-    const documentToValidate = draftJson !== undefined ? draftJson : createDefaultDocument(pageType, trimmedName);
-    const validation = validateWebsiteDocument(documentToValidate, pageType);
-    if (!validation.valid) {
-        throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
-    }
+    return {
+        pageType,
+        trimmedName,
+        normalizedSlug,
+        isHomeFlag,
+        trimmedSeo
+    };
+};
 
-    const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
-    const site = await getSiteByProfileId(pool, profile.Id);
-
-    if (!site) {
-        throw createHttpError(404, "Website Site chưa được khởi tạo.");
-    }
-
+const insertWebsitePage = async (pool, siteId, { pageType, trimmedName, normalizedSlug, isHomeFlag, trimmedSeo, serializedDraft }) => {
     try {
         const insertRes = await pool
             .request()
-            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .input("SiteId", sql.UniqueIdentifier, siteId)
             .input("PageType", sql.VarChar(20), pageType)
             .input("Name", sql.NVarChar(200), trimmedName)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("SeoDescription", sql.NVarChar(500), trimmedSeo)
             .input("IsHome", sql.Bit, isHomeFlag ? 1 : 0)
-            .input("DraftJson", sql.NVarChar(sql.MAX), validation.serialized)
+            .input("DraftJson", sql.NVarChar(sql.MAX), serializedDraft)
             .query(`
                 INSERT INTO dbo.WebsitePages (
                     SiteId, PageType, Name, Slug, SeoDescription, IsHome,
@@ -254,6 +255,172 @@ const createPage = async (accountId, userRole, payload = {}) => {
         }
         throw error;
     }
+};
+
+const createPage = async (accountId, userRole, payload = {}) => {
+    const normalized = validateAndNormalizePageInput(payload);
+    const { draftJson } = payload;
+
+    const documentToValidate =
+        draftJson !== undefined ? draftJson : createDefaultDocument(normalized.pageType, normalized.trimmedName);
+    const validation = validateWebsiteDocument(documentToValidate, normalized.pageType);
+    if (!validation.valid) {
+        throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    await validateDocumentAssetOwnership(pool, site.Id, documentToValidate);
+
+    return insertWebsitePage(pool, site.Id, {
+        ...normalized,
+        serializedDraft: validation.serialized
+    });
+};
+
+const formatTemplateCatalogItem = (tpl) => ({
+    id: tpl.id,
+    name: tpl.name,
+    description: tpl.description,
+    category: tpl.category,
+    thumbnail: tpl.thumbnail ?? null,
+    supportedPageTypes: tpl.supportedPageTypes,
+    version: tpl.version,
+    tags: tpl.tags
+});
+
+const listTemplates = (query = {}) => {
+    const { pageType, category, search } = query;
+
+    if (pageType !== undefined && pageType !== "" && !["bio", "landing"].includes(pageType)) {
+        throw createHttpError(400, "pageType phải là 'bio' hoặc 'landing'.", "pageType");
+    }
+
+    if (category !== undefined && category !== "" && !TEMPLATE_CATEGORIES.includes(category)) {
+        throw createHttpError(400, `category phải thuộc: ${TEMPLATE_CATEGORIES.join(", ")}.`, "category");
+    }
+
+    const parsedPage = query.page !== undefined ? Number(query.page) : 1;
+    const parsedLimit = query.limit !== undefined ? Number(query.limit) : 20;
+    const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const limit = Number.isInteger(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 50) : 20;
+
+    let items = systemTemplateRegistry.list({
+        pageType: pageType || null,
+        category: category || null
+    });
+
+    if (typeof search === "string" && search.trim()) {
+        const keyword = search.trim().toLowerCase();
+        items = items.filter((tpl) => {
+            const haystack = [tpl.name, tpl.description, ...(tpl.tags || [])].join(" ").toLowerCase();
+            return haystack.includes(keyword);
+        });
+    }
+
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const startIdx = (page - 1) * limit;
+    const paged = items.slice(startIdx, startIdx + limit).map(formatTemplateCatalogItem);
+
+    return {
+        templates: paged,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages
+        }
+    };
+};
+
+const getTemplateById = (templateId) => {
+    const tpl = systemTemplateRegistry.getById(String(templateId || ""));
+    if (!tpl || tpl.status !== "active") {
+        throw createHttpError(404, "Không tìm thấy Template hoặc Template chưa được kích hoạt.");
+    }
+    return {
+        ...formatTemplateCatalogItem(tpl),
+        status: tpl.status,
+        document: tpl.document
+    };
+};
+
+const getTemplatePreview = (templateId) => {
+    const tpl = systemTemplateRegistry.getById(String(templateId || ""));
+    if (!tpl || tpl.status !== "active") {
+        throw createHttpError(404, "Không tìm thấy Template hoặc Template chưa được kích hoạt.");
+    }
+    return {
+        mode: "preview",
+        template: formatTemplateCatalogItem(tpl),
+        document: tpl.document
+    };
+};
+
+const createPageFromTemplate = async (accountId, userRole, payload = {}) => {
+    const { siteId, templateId } = payload;
+
+    if (typeof templateId !== "string" || !templateId.trim()) {
+        throw createHttpError(400, "Vui lòng chọn Template hợp lệ.", "templateId");
+    }
+
+    if (siteId !== undefined && siteId !== null && !UUID_REGEX.test(String(siteId))) {
+        throw createHttpError(400, "siteId không hợp lệ.", "siteId");
+    }
+
+    const normalized = validateAndNormalizePageInput(payload);
+
+    const template = systemTemplateRegistry.getById(templateId.trim());
+    if (!template || template.status !== "active") {
+        throw createHttpError(404, "Không tìm thấy Template hoặc Template chưa được kích hoạt.", "templateId");
+    }
+
+    if (!template.supportedPageTypes.includes(normalized.pageType)) {
+        throw createHttpError(
+            400,
+            `Template '${template.name}' không hỗ trợ loại trang '${normalized.pageType}'.`,
+            "pageType"
+        );
+    }
+
+    const instantiated = instantiateTemplateDocument(template, {
+        pageType: normalized.pageType,
+        title: normalized.trimmedName
+    });
+    if (!instantiated.ok) {
+        throw createHttpError(400, instantiated.errors[0] || "Template Document không hợp lệ.", "templateId");
+    }
+
+    const validation = validateWebsiteDocument(instantiated.document, normalized.pageType);
+    if (!validation.valid) {
+        throw createHttpError(validation.statusCode, validation.errors[0], "templateId");
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    if (siteId && String(siteId).toLowerCase() !== String(site.Id).toLowerCase()) {
+        throw createHttpError(404, "Không tìm thấy Website Site hoặc bạn không có quyền truy cập.", "siteId");
+    }
+
+    await validateDocumentAssetOwnership(pool, site.Id, instantiated.document);
+
+    return insertWebsitePage(pool, site.Id, {
+        ...normalized,
+        serializedDraft: validation.serialized
+    });
 };
 
 const getPageById = async (accountId, userRole, pageId) => {
@@ -286,7 +453,12 @@ const getPageById = async (accountId, userRole, pageId) => {
         throw createHttpError(404, "Không tìm thấy trang website.");
     }
 
-    return formatPageDetail(res.recordset[0]);
+    const assetsMap = await buildAssetsMapForSite(pool, site.Id, { mode: "owner" });
+
+    return {
+        ...formatPageDetail(res.recordset[0]),
+        assetsMap
+    };
 };
 
 const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
@@ -326,6 +498,8 @@ const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
     if (!validation.valid) {
         throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
     }
+
+    await validateDocumentAssetOwnership(pool, site.Id, draftJson);
 
     const updateRes = await pool
         .request()
@@ -373,7 +547,7 @@ const getPagePreview = async (accountId, userRole, pageId) => {
         throw createHttpError(404, "Website Site chưa được khởi tạo.");
     }
 
-    const [pageRes, servicesRes, availRes] = await Promise.all([
+    const [pageRes, servicesRes, availRes, assetsMap] = await Promise.all([
         pool
             .request()
             .input("Id", sql.UniqueIdentifier, pageId)
@@ -403,7 +577,8 @@ const getPagePreview = async (accountId, userRole, pageId) => {
                 FROM dbo.Availabilities
                 WHERE ProfileId = @ProfileId
                 ORDER BY DayOfWeek ASC
-            `)
+            `),
+        buildAssetsMapForSite(pool, site.Id, { mode: "owner" })
     ]);
 
     if (pageRes.recordset.length === 0) {
@@ -444,7 +619,8 @@ const getPagePreview = async (accountId, userRole, pageId) => {
             endTime: formatTimeOnly(a.EndTime),
             slotInterval: Number(a.SlotInterval),
             isDayOff: Boolean(a.IsDayOff)
-        }))
+        })),
+        assetsMap: assetsMap || {}
     };
 };
 
@@ -453,7 +629,11 @@ module.exports = {
     createMySite,
     listMyPages,
     createPage,
+    createPageFromTemplate,
     getPageById,
     savePageDraft,
-    getPagePreview
+    getPagePreview,
+    listTemplates,
+    getTemplateById,
+    getTemplatePreview
 };

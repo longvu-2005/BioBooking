@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { FiBox, FiEye, FiEyeOff, FiFileText, FiInfo, FiLayers } from "react-icons/fi";
+import { FiBox, FiEye, FiEyeOff, FiFileText, FiImage, FiInfo, FiLayers } from "react-icons/fi";
 import { COMPONENT_LIST } from "../registry/componentRegistry";
 import { isNodeVisibleOnDevice } from "../renderer/styleUtils";
+import AssetLibraryPanel from "./AssetLibraryPanel";
 
 function LayerTreeNode({
     node,
@@ -72,7 +73,11 @@ function BuilderLeftSidebar({
     selectedNodeId,
     onSelectNode,
     onStartDragPalette,
-    onEndDrag
+    onEndDrag,
+    canInsertAssetToSelected = false,
+    onInsertAssetToSelected,
+    onAssetUploaded,
+    onAssetDeleted
 }) {
     const [activeTab, setActiveTab] = useState(defaultTab);
     const [elementNotice, setElementNotice] = useState("");
@@ -101,6 +106,16 @@ function BuilderLeftSidebar({
                 >
                     <FiLayers />
                     <span>Layers</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "assets"}
+                    className={`wb-panel-tab ${activeTab === "assets" ? "is-active" : ""}`}
+                    onClick={() => setActiveTab("assets")}
+                >
+                    <FiImage />
+                    <span>Assets</span>
                 </button>
                 <button
                     type="button"
@@ -238,22 +253,38 @@ function BuilderLeftSidebar({
                     </div>
                 )}
 
+                {activeTab === "assets" && (
+                    <div className="wb-assets-pane">
+                        <AssetLibraryPanel
+                            mode="sidebar"
+                            canInsertToSelected={canInsertAssetToSelected}
+                            onInsertToSelected={onInsertAssetToSelected}
+                            onAssetUploaded={onAssetUploaded}
+                            onAssetDeleted={onAssetDeleted}
+                        />
+                    </div>
+                )}
+
                 {activeTab === "templates" && (
                     <div className="wb-templates-pane">
                         <div className="wb-template-card">
                             <div className="wb-template-card__top">
-                                <strong>Blank Page</strong>
-                                <span className="wb-badge wb-badge--draft">Mặc định</span>
+                                <strong>Thư viện mẫu Website</strong>
+                                <span className="wb-badge wb-badge--bio">Tạo trang mới</span>
                             </div>
-                            <p>Trang trắng khởi đầu theo cấu trúc chuẩn schema v1.</p>
+                            <p>
+                                Chọn mẫu dựng sẵn hoặc Trang trống khi tạo Bio Page / Landing Page tại mục Quản lý Trang Website.
+                            </p>
                         </div>
 
                         <div className="wb-template-card wb-template-card--soon">
                             <div className="wb-template-card__top">
-                                <strong>Thư viện mẫu Nail / Spa / Salon</strong>
-                                <span className="wb-badge wb-badge--bio">Coming Soon</span>
+                                <strong>Áp dụng mẫu lên trang đang mở</strong>
+                                <span className="wb-badge wb-badge--draft">Backlog</span>
                             </div>
-                            <p>Mẫu giao diện dựng sẵn sẽ được bổ sung trong giai đoạn tiếp theo.</p>
+                            <p>
+                                Chức năng thay thế trực tiếp bố cục trang hiện tại bằng mẫu sẽ được bổ sung ở phiên bản sau để bảo vệ bản nháp hiện có.
+                            </p>
                         </div>
                     </div>
                 )}

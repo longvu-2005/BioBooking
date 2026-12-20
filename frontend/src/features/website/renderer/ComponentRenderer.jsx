@@ -71,6 +71,12 @@ function ComponentRenderer({
     const layoutStyles = mergeResponsiveLayout(node.layout, node.responsive, device);
     const textInlineStyles = pickTextStyles(inlineStyles);
     const isDimmed = !visible && mode === "builder";
+    const assetsMap = liveData?.assetsMap && typeof liveData.assetsMap === "object" ? liveData.assetsMap : {};
+
+    const resolveAssetEntry = (rawAssetId) => {
+        if (!rawAssetId || typeof rawAssetId !== "string") return null;
+        return assetsMap[rawAssetId] || assetsMap[rawAssetId.toLowerCase()] || null;
+    };
 
     const renderInner = () => {
         switch (node.type) {
@@ -90,7 +96,29 @@ function ComponentRenderer({
                     </p>
                 );
 
-            case "Image":
+            case "Image": {
+                const resolvedAsset = resolveAssetEntry(props.assetId);
+                const resolvedUrl = resolvedAsset?.url || resolvedAsset?.publicUrl || null;
+                if (props.assetId && resolvedUrl) {
+                    const imgStyle = {
+                        objectFit: props.objectFit || "cover",
+                        width: "100%",
+                        display: "block"
+                    };
+                    if (inlineStyles.borderRadius !== undefined) {
+                        imgStyle.borderRadius = inlineStyles.borderRadius;
+                    }
+                    return (
+                        <div className="wb-image-wrap">
+                            <img
+                                src={resolvedUrl}
+                                alt={props.alt || resolvedAsset.fileName || "Website image"}
+                                className="wb-image"
+                                style={imgStyle}
+                            />
+                        </div>
+                    );
+                }
                 return (
                     <div
                         className="wb-image-placeholder"
@@ -102,11 +130,14 @@ function ComponentRenderer({
                     >
                         <FiImage className="wb-image-placeholder__icon" />
                         <span className="wb-image-placeholder__label">
-                            {props.assetId ? `Asset ID: ${props.assetId}` : "Hình ảnh (Chưa chọn Asset)"}
+                            {props.assetId
+                                ? "Ảnh không khả dụng hoặc đã bị xóa"
+                                : "Hình ảnh (Chưa chọn Asset)"}
                         </span>
                         {props.alt && <span className="wb-image-placeholder__alt">{props.alt}</span>}
                     </div>
                 );
+            }
 
             case "Button": {
                 const btnStyle = { ...textInlineStyles };
@@ -152,12 +183,32 @@ function ComponentRenderer({
                     <div className="wb-gallery">
                         {props.title && <h3 className="wb-block-title">{props.title}</h3>}
                         <div className="wb-gallery__grid" style={galleryGridStyle}>
-                            {(assetIds.length > 0 ? assetIds : ["slot-1", "slot-2", "slot-3"]).map((item, idx) => (
-                                <div key={`${item}_${idx}`} className="wb-gallery__item">
-                                    <FiImage />
-                                    <span>{assetIds.length > 0 ? `Ảnh #${idx + 1}` : "Ảnh mẫu"}</span>
-                                </div>
-                            ))}
+                            {(assetIds.length > 0 ? assetIds : ["slot-1", "slot-2", "slot-3"]).map((item, idx) => {
+                                const resolvedAsset = assetIds.length > 0 ? resolveAssetEntry(item) : null;
+                                const resolvedUrl = resolvedAsset?.url || resolvedAsset?.publicUrl || null;
+                                if (resolvedUrl) {
+                                    return (
+                                        <div key={`${item}_${idx}`} className="wb-gallery__item wb-gallery__item--image">
+                                            <img
+                                                src={resolvedUrl}
+                                                alt={resolvedAsset.fileName || `Gallery item ${idx + 1}`}
+                                                className="wb-gallery__img"
+                                                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                                            />
+                                        </div>
+                                    );
+                                }
+                                return (
+                                    <div key={`${item}_${idx}`} className="wb-gallery__item">
+                                        <FiImage />
+                                        <span>
+                                            {assetIds.length > 0
+                                                ? "Ảnh không khả dụng"
+                                                : "Ảnh mẫu"}
+                                        </span>
+                                    </div>
+                                );
+                            })}
                         </div>
                     </div>
                 );

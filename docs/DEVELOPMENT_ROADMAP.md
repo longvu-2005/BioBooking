@@ -95,3 +95,29 @@
   - **Group 4 – Regression & Documentation:** Verified all 14 Phase 12–15 test suites (`153/153 PASS`), lint (`0` warnings/errors), build, `git diff --check`, and documented Phase 15.
 - **Test Gaps (Not Run):**
   - Browser Runtime QA for Phase 15 UI and live browser `resize` / `orientationchange` testing of `useViewportDevice` have not been executed yet.
+
+---
+
+### Phase 16 – Templates & Asset Management
+- **Status:** COMPLETED (Groups 1–8)
+- **Plan & Documentation:**
+  - `docs/PHASE_16_TEMPLATES_ASSET_MANAGEMENT_PLAN.md`
+  - `docs/PHASE_16_GROUP_4_STORAGE_ADAPTER_DOCUMENTATION.md`
+  - `docs/PHASE_16_GROUP_5_ASSET_API_DOCUMENTATION.md`
+  - `docs/PHASE_16_GROUP_6_ASSET_LIBRARY_UI_DOCUMENTATION.md`
+  - `docs/PHASE_16_GROUP_7_ASSET_VALIDATION_DOCUMENTATION.md`
+  - `docs/PHASE_16_FINAL_COMPLETION_REPORT.md`
+- **Summary by Group:**
+  - **Group 1 – Template System Foundation & Template Schema:** Implemented backend template schema validator (`templateValidator.js`), independent document instantiator (`templateInstantiator.js`), and immutable `systemTemplateRegistry` (`templateRegistry.js`) with 3 system templates (`schemaVersion = 1`).
+  - **Group 2 – Template Catalog, Preview & Apply APIs:** Implemented `GET /api/website/templates`, `GET /api/website/templates/:templateId`, `GET /api/website/templates/:templateId/preview`, and `POST /api/website/pages/from-template`.
+  - **Group 3 – Template Gallery & Blank Page UI:** Implemented Create Page flow (`CreatePageModal.jsx`, `TemplatePreviewModal.jsx`, `slugUtils.js`) integrated into `WebsitePagesPage.jsx` with category filter, debounced search, Blank Page option, and `WebsiteRenderer` preview (`desktop`/`tablet`/`mobile`).
+  - **Group 4 – StorageAdapter & LocalStorageAdapter:** Implemented provider-agnostic `StorageAdapter` contract, `LocalStorageAdapter` (UUID filenames, `wx` non-overwrite, path-traversal & realpath containment guards, no absolute path leaks), and `storageFactory.js` (`STORAGE_PROVIDER`, `STORAGE_LOCAL_ROOT`, `STORAGE_PUBLIC_BASE_URL`).
+  - **Group 5 & 5.1 – Asset Upload & Management APIs + Assets Map + Delete Hardening:** Implemented `POST /api/website/assets` (magic-bytes JPEG/PNG/WebP check, `<= 2MB`, SVG blocked, DB-fail storage rollback), `GET /api/website/assets`, `GET /api/website/assets/:assetId`, signed Owner preview delivery (`GET /api/website/assets/:assetId/file`), published-only public delivery (`GET /api/public/assets/:assetId`), `DELETE /api/website/assets/:assetId` (transactional `UPDLOCK/HOLDLOCK`, Draft/Published `409 ASSET_IN_USE` reference scan, atomic Soft Delete without sync physical deletion), and `assetsMap` integration in `websiteService.js`, `ComponentRenderer.jsx`, and `WebsiteBuilderPage.jsx`.
+  - **Group 6 – Asset Library UI & Builder Integration:** Implemented `AssetLibraryPanel.jsx`, `AssetLibraryModal.jsx`, `ContentInspector.jsx` (`Image` & `Gallery` up to 24 items, reorder, remove, Undo/Redo via `updateComponentProps`), `Assets` tab in `BuilderLeftSidebar.jsx`, and frontend Asset API wrappers in `websiteService.js`.
+  - **Group 7 – Cross-Site Asset Validation & Lifecycle Hardening:** Implemented parameterized `validateDocumentAssetOwnership` (`assetOwnershipValidator.js`) wired into `createPage`, `createPageFromTemplate`, and `savePageDraft` (`400 INVALID_ASSET_REFERENCE` on missing/soft-deleted/cross-site assets without mutating DB).
+  - **Group 8 – Full Regression & Documentation:** Verified all 20 Phase 12–16 test suites + Phase 11 Booking unit tests, backend syntax (25 files), frontend lint/build, `git diff --check`, and documented Phase 16 completion.
+- **Test Gaps & Limitations (Not Run / Deferred):**
+  - Live SQL Server 2022 Express integration tests (Group 2 DB tests and live SQL transaction checks for Groups 5/7) have not been executed in the offline sandbox.
+  - Browser Runtime QA for Phase 16 UI has not been executed yet.
+  - Publish Page & Restore Version APIs are not implemented yet and remain scheduled for Phase 17.
+  - **Next Phase:** Phase 17 – Save, Publish & Versioning.

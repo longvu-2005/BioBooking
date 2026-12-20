@@ -14,7 +14,8 @@ import {
     moveSectionTo,
     removeComponentById,
     removeSectionById,
-    resolveSelectedNode
+    resolveSelectedNode,
+    updateComponentProps
 } from "../engine/documentTreeEngine";
 import {
     canRedo as canRedoHistory,
@@ -31,6 +32,7 @@ import {
     setNodeStyleProperty,
     setNodeVisibility
 } from "../engine/styleUpdateEngine";
+import AssetLibraryModal from "./AssetLibraryModal";
 import BuilderCanvas from "./BuilderCanvas";
 import BuilderInspector from "./BuilderInspector";
 import BuilderLeftSidebar from "./BuilderLeftSidebar";
@@ -61,6 +63,7 @@ function WebsiteBuilderPage() {
 
     const [activeDrag, setActiveDrag] = useState(null);
     const [dropTarget, setDropTarget] = useState(null);
+    const [assetModalMode, setAssetModalMode] = useState(null);
 
     const triggerReload = useCallback(() => {
         setIsLoading(true);
@@ -81,6 +84,10 @@ function WebsiteBuilderPage() {
                 const loadedPage = res?.data?.page || null;
                 setPage(loadedPage);
                 setHistory(createHistoryState(loadedPage?.draftJson || null));
+                setLiveData((prev) => ({
+                    ...(prev || {}),
+                    assetsMap: loadedPage?.assetsMap || {}
+                }));
                 setSelectedNode(null);
             } catch (err) {
                 if (!active || err.name === "CanceledError" || err.code === "ERR_CANCELED") return;
@@ -156,7 +163,8 @@ function WebsiteBuilderPage() {
                 setLiveData({
                     profile: previewData.profile || null,
                     services: previewData.services || [],
-                    availabilities: previewData.availabilities || []
+                    availabilities: previewData.availabilities || [],
+                    assetsMap: previewData.assetsMap || {}
                 });
             }
             setSelectedNode(null);
@@ -367,6 +375,79 @@ function WebsiteBuilderPage() {
             }
         },
         [draftJson]
+    );
+
+    const handleUpdateComponentProps = useCallback(
+        (componentId, propPatch) => {
+            if (!draftJson) return;
+            const result = updateComponentProps(draftJson, componentId, propPatch);
+            if (result.noOp) return;
+            setHistory((prev) => pushHistoryState(prev, result.document));
+            setActionError("");
+            setActionSuccess("");
+            setSelectedNode((prev) =>
+                prev?.id
+                    ? resolveSelectedNode(result.document, prev.id)
+                    : resolveSelectedNode(result.document, componentId)
+            );
+        },
+        [draftJson]
+    );
+
+    const handleAssetUploaded = useCallback((asset) => {
+        if (!asset?.id) return;
+        const key = String(asset.id).toLowerCase();
+        setLiveData((prev) => ({
+            ...(prev || {}),
+            assetsMap: {
+                ...((prev && prev.assetsMap) || {}),
+                [key]: {
+                    id: key,
+                    fileName: asset.fileName,
+                    mimeType: asset.mimeType,
+                    size: asset.size,
+                    url: asset.url
+                }
+            }
+        }));
+    }, []);
+
+    const handleAssetDeleted = useCallback((assetId) => {
+        if (!assetId) return;
+        const key = String(assetId).toLowerCase();
+        setLiveData((prev) => {
+            if (!prev?.assetsMap) return prev;
+            const nextMap = { ...prev.assetsMap };
+            delete nextMap[key];
+            return { ...prev, assetsMap: nextMap };
+        });
+    }, []);
+
+    const canInsertAssetToSelected =
+        selectedNode?.kind === "component" &&
+        (selectedNode?.node?.type === "Image" || selectedNode?.node?.type === "Gallery");
+
+    const handleInsertAssetToSelected = useCallback(
+        (asset) => {
+            if (!asset?.id || !selectedNode?.node) return;
+            const targetId = selectedNode.id;
+            const targetType = selectedNode.node.type;
+            if (targetType === "Image") {
+                handleUpdateComponentProps(targetId, { assetId: asset.id });
+                return;
+            }
+            if (targetType === "Gallery") {
+                const current = Array.isArray(selectedNode.node.props?.assetIds)
+                    ? selectedNode.node.props.assetIds
+                    : [];
+                if (current.length >= 24) {
+                    setActionError("Gallery đã đạt giới hạn tối đa 24 ảnh.");
+                    return;
+                }
+                handleUpdateComponentProps(targetId, { assetIds: [...current, asset.id] });
+            }
+        },
+        [selectedNode, handleUpdateComponentProps]
     );
 
     const handleMoveComponentOffset = useCallback(
@@ -710,6 +791,10 @@ function WebsiteBuilderPage() {
                         onSelectNode={setSelectedNode}
                         onStartDragPalette={handleStartDragPalette}
                         onEndDrag={handleEndDrag}
+                        canInsertAssetToSelected={canInsertAssetToSelected}
+                        onInsertAssetToSelected={handleInsertAssetToSelected}
+                        onAssetUploaded={handleAssetUploaded}
+                        onAssetDeleted={handleAssetDeleted}
                     />
                 )}
 
@@ -743,9 +828,39 @@ function WebsiteBuilderPage() {
                         onMoveComponentOffset={handleMoveComponentOffset}
                         onMoveSectionOffset={handleMoveSectionOffset}
                         onMoveComponentToTarget={handleMoveComponentToTarget}
+                        assetsMap={liveData?.assetsMap || {}}
+                        onUpdateComponentProps={handleUpdateComponentProps}
+                        onOpenAssetLibrary={(mode) => setAssetModalMode(mode)}
                     />
                 )}
             </div>
+
+            <AssetLibraryModal
+                isOpen={Boolean(assetModalMode)}
+                mode={assetModalMode || "modal-single"}
+                selectedIds={
+                    selectedNode?.node?.type === "Image" && selectedNode?.node?.props?.assetId
+                        ? [selectedNode.node.props.assetId]
+                        : selectedNode?.node?.type === "Gallery" &&
+                          Array.isArray(selectedNode?.node?.props?.assetIds)
+                        ? selectedNode.node.props.assetIds
+                        : []
+                }
+                maxSelection={24}
+                onClose={() => setAssetModalMode(null)}
+                onSelectSingle={(asset) => {
+                    if (selectedNode?.id && asset?.id) {
+                        handleUpdateComponentProps(selectedNode.id, { assetId: asset.id });
+                    }
+                }}
+                onConfirmMulti={(ids) => {
+                    if (selectedNode?.id) {
+                        handleUpdateComponentProps(selectedNode.id, { assetIds: ids });
+                    }
+                }}
+                onAssetUploaded={handleAssetUploaded}
+                onAssetDeleted={handleAssetDeleted}
+            />
         </div>
     );
 }

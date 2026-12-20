@@ -4,6 +4,7 @@ import { listValidMoveTargets } from "../engine/documentTreeEngine";
 import { countBreakpointOverrides } from "../engine/styleUpdateEngine";
 import { getComponentDefinition } from "../registry/componentRegistry";
 import AdvancedInspector from "./AdvancedInspector";
+import ContentInspector from "./ContentInspector";
 import LayoutInspector from "./LayoutInspector";
 import SpacingDimensionsBorderInspector from "./SpacingDimensionsBorderInspector";
 import TypographyColorInspector from "./TypographyColorInspector";
@@ -43,7 +44,10 @@ function BuilderInspector({
     onDuplicateSection,
     onMoveComponentOffset,
     onMoveSectionOffset,
-    onMoveComponentToTarget
+    onMoveComponentToTarget,
+    assetsMap = {},
+    onUpdateComponentProps,
+    onOpenAssetLibrary
 }) {
     const [activeTab, setActiveTab] = useState("content");
     const [showMoveTargets, setShowMoveTargets] = useState(false);
@@ -330,13 +334,13 @@ function BuilderInspector({
                 {activeTab === "content" && (
                     <div className="wb-inspector-section">
                         <h5>Thuộc tính nội dung (props)</h5>
-                        {isSection ? (
-                            <div className="wb-inspector-empty-sub">
-                                Section chứa {(node.children || []).length} component con trực tiếp.
-                            </div>
-                        ) : (
-                            <PropertyTable data={node.props} emptyLabel="Không có thuộc tính props." />
-                        )}
+                        <ContentInspector
+                            node={node}
+                            isSection={isSection}
+                            assetsMap={assetsMap}
+                            onUpdateProps={onUpdateComponentProps}
+                            onOpenAssetLibrary={onOpenAssetLibrary}
+                        />
                     </div>
                 )}
 

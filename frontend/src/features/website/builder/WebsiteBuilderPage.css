@@ -1123,3 +1123,338 @@
     background: #faf5ff;
     color: var(--color-primary);
 }
+
+/* Asset Library & Content Inspector */
+.wb-modal-backdrop--asset {
+    z-index: 90;
+}
+
+.wb-asset-modal {
+    max-width: 960px;
+}
+
+.wb-asset-lib {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wb-asset-lib__toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.wb-asset-lib__search {
+    position: relative;
+    flex: 1;
+    min-width: 150px;
+    display: flex;
+    align-items: center;
+}
+
+.wb-asset-lib__search svg {
+    position: absolute;
+    left: 10px;
+    color: var(--color-text-muted);
+    pointer-events: none;
+}
+
+.wb-asset-lib__search input {
+    width: 100%;
+    padding: 7px 28px 7px 30px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    font-size: 12px;
+}
+
+.wb-asset-lib__clear-btn {
+    position: absolute;
+    right: 6px;
+    border: none;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    padding: 4px;
+}
+
+.wb-asset-lib__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.wb-asset-upload-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wb-asset-upload-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-soft);
+    background: #f9fafb;
+    font-size: 12px;
+}
+
+.wb-asset-upload-item.is-error {
+    background: var(--color-danger-bg);
+    border-color: var(--color-danger-border);
+    color: var(--color-danger);
+}
+
+.wb-asset-upload-item__info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.wb-asset-upload-item__info span {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-asset-preview-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--color-border);
+    background: #f9fafb;
+}
+
+.wb-asset-preview-box img {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 8px;
+}
+
+.wb-asset-preview-box__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    min-width: 0;
+}
+
+.wb-asset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+}
+
+.wb-asset-lib--sidebar .wb-asset-grid {
+    grid-template-columns: 1fr;
+}
+
+.wb-asset-card {
+    border: 1px solid var(--color-border-soft);
+    border-radius: 10px;
+    background: #ffffff;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.wb-asset-card.is-selected {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.16);
+}
+
+.wb-asset-card__thumb {
+    position: relative;
+    height: 110px;
+    background: #f3f4f6;
+}
+
+.wb-asset-card__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.wb-asset-card__check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+}
+
+.wb-asset-card__body {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: var(--color-text-muted);
+}
+
+.wb-asset-card__body strong {
+    font-size: 12px;
+    color: var(--color-text-heading);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-asset-card__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 0 8px 8px;
+    flex-wrap: wrap;
+}
+
+.wb-asset-skeleton {
+    height: 165px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%);
+    background-size: 200% 100%;
+}
+
+.wb-asset-state {
+    padding: 20px;
+    border-radius: 10px;
+    border: 1px dashed var(--color-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.wb-asset-pagination,
+.wb-asset-lib__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-soft);
+    font-size: 12px;
+}
+
+.wb-content-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wb-content-image-box {
+    border: 1px solid var(--color-border-soft);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f9fafb;
+    min-height: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wb-content-image-box img {
+    width: 100%;
+    max-height: 180px;
+    object-fit: cover;
+    display: block;
+}
+
+.wb-content-image-fallback {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.wb-content-actions,
+.wb-content-gallery-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.wb-gallery-inspector-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-gallery-inspector-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-soft);
+    background: #ffffff;
+}
+
+.wb-gallery-inspector-item__thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #f3f4f6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wb-gallery-inspector-item__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.wb-gallery-inspector-item__info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+}
+
+.wb-gallery-inspector-item__info strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-gallery-inspector-item__actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}

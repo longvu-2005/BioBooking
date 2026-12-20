@@ -80,12 +80,56 @@ const getPagePreview = async (req, res, next) => {
     }
 };
 
+const listTemplates = async (req, res, next) => {
+    try {
+        const result = websiteService.listTemplates(req.query || {});
+        return res.status(200).json({ success: true, data: result });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getTemplateById = async (req, res, next) => {
+    try {
+        const template = websiteService.getTemplateById(req.params.templateId);
+        return res.status(200).json({ success: true, data: { template } });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getTemplatePreview = async (req, res, next) => {
+    try {
+        const preview = websiteService.getTemplatePreview(req.params.templateId);
+        return res.status(200).json({ success: true, data: preview });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const createPageFromTemplate = async (req, res, next) => {
+    try {
+        const page = await websiteService.createPageFromTemplate(req.user.id, req.user.role, req.body || {});
+        return res.status(201).json({
+            success: true,
+            message: "Tạo trang từ Template thành công.",
+            data: { page }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     getMySite,
     createMySite,
     listMyPages,
     createPage,
+    createPageFromTemplate,
     getPageById,
     savePageDraft,
-    getPagePreview
+    getPagePreview,
+    listTemplates,
+    getTemplateById,
+    getTemplatePreview
 };

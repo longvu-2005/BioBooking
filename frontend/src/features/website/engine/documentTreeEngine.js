@@ -707,3 +707,44 @@ export const listValidMoveTargets = (document, nodeId) => {
 
     return targets;
 };
+
+export const updateComponentProps = (document, componentId, propPatch = {}) => {
+    if (!document || !componentId || !propPatch || typeof propPatch !== "object") {
+        return { document, noOp: true, updatedNode: null };
+    }
+
+    const loc = findNodeLocation(document, componentId);
+    if (!loc || loc.kind !== "component" || !loc.node) {
+        return { document, noOp: true, updatedNode: null };
+    }
+
+    const existingProps = loc.node.props && typeof loc.node.props === "object" ? loc.node.props : {};
+    const patchKeys = Object.keys(propPatch);
+    if (patchKeys.length === 0) {
+        return { document, noOp: true, updatedNode: loc.node };
+    }
+
+    const isSame = patchKeys.every(
+        (key) => JSON.stringify(existingProps[key]) === JSON.stringify(propPatch[key])
+    );
+    if (isSame) {
+        return { document, noOp: true, updatedNode: loc.node };
+    }
+
+    const nextDoc = cloneJson(document);
+    const nextLoc = findNodeLocation(nextDoc, componentId);
+    if (!nextLoc || !nextLoc.node) {
+        return { document, noOp: true, updatedNode: null };
+    }
+
+    nextLoc.node.props = {
+        ...(nextLoc.node.props && typeof nextLoc.node.props === "object" ? nextLoc.node.props : {}),
+        ...cloneJson(propPatch)
+    };
+
+    return {
+        document: nextDoc,
+        noOp: false,
+        updatedNode: nextLoc.node
+    };
+};
