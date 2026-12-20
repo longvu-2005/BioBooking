@@ -291,6 +291,38 @@
     gap: 4px;
 }
 
+.wb-resv-mode-pill {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.wb-resv-loading {
+    margin: 6px 0;
+    font-size: 12.5px;
+    color: var(--color-text-muted);
+}
+
+.wb-resv-info-box {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 12px;
+    color: #334155;
+}
+
+.wb-resv-info-box span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
 .wb-pricing__list {
     display: flex;
     flex-direction: column;

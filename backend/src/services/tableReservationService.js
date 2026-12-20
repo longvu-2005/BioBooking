@@ -570,53 +570,293 @@ const fetchAssignedTablesMap = async (pool, profileId, reservationIds) => {
     return map;
 };
 
+const DEFAULT_RESERVATIONS_LIMIT = 20;
+const MAX_RESERVATIONS_LIMIT = 100;
+const MAX_SCHEDULE_RANGE_DAYS = 31;
+
+const parsePositiveIntParam = (value, fieldName, defaultValue, maxValue = null) => {
+    if (value === undefined || value === null || value === "") {
+        return defaultValue;
+    }
+    const str = String(value).trim();
+    if (!/^\d+$/.test(str)) {
+        throw createHttpError(400, `Tham số ${fieldName} không hợp lệ.`, fieldName);
+    }
+    const num = Number(str);
+    if (!Number.isSafeInteger(num) || num < 1) {
+        throw createHttpError(400, `Tham số ${fieldName} phải lớn hơn hoặc bằng 1.`, fieldName);
+    }
+    if (maxValue !== null && num > maxValue) {
+        throw createHttpError(
+            400,
+            `Tham số ${fieldName} không được vượt quá ${maxValue}.`,
+            fieldName
+        );
+    }
+    return num;
+};
+
+const resolveScheduleDateRange = ({ date, startDate, endDate } = {}) => {
+    const rawDate = typeof date === "string" ? date.trim() : "";
+    const rawStart = typeof startDate === "string" ? startDate.trim() : "";
+    const rawEnd = typeof endDate === "string" ? endDate.trim() : "";
+
+    let resolvedStart = "";
+    let resolvedEnd = "";
+
+    if (rawDate) {
+        if (!isValidCalendarDate(rawDate)) {
+            throw createHttpError(400, "Ngày lịch đặt bàn không hợp lệ (YYYY-MM-DD).", "date");
+        }
+        resolvedStart = rawDate;
+        resolvedEnd = rawDate;
+    } else if (rawStart || rawEnd) {
+        if (rawStart && !isValidCalendarDate(rawStart)) {
+            throw createHttpError(400, "Ngày bắt đầu không hợp lệ (YYYY-MM-DD).", "startDate");
+        }
+        if (rawEnd && !isValidCalendarDate(rawEnd)) {
+            throw createHttpError(400, "Ngày kết thúc không hợp lệ (YYYY-MM-DD).", "endDate");
+        }
+        if (!rawStart && rawEnd) {
+            throw createHttpError(400, "Vui lòng cung cấp ngày bắt đầu (startDate).", "startDate");
+        }
+        resolvedStart = rawStart;
+        resolvedEnd = rawEnd || rawStart;
+    } else {
+        const today = getNowInHoChiMinh().dateStr;
+        resolvedStart = today;
+        resolvedEnd = today;
+    }
+
+    if (resolvedStart > resolvedEnd) {
+        throw createHttpError(
+            400,
+            "Ngày bắt đầu không được lớn hơn ngày kết thúc.",
+            "startDate"
+        );
+    }
+
+    const startMs = Date.parse(`${resolvedStart}T00:00:00Z`);
+    const endMs = Date.parse(`${resolvedEnd}T00:00:00Z`);
+    const days = Math.floor((endMs - startMs) / 86400000) + 1;
+    if (days > MAX_SCHEDULE_RANGE_DAYS) {
+        throw createHttpError(
+            400,
+            `Khoảng ngày lịch đặt bàn tối đa là ${MAX_SCHEDULE_RANGE_DAYS} ngày.`,
+            "endDate"
+        );
+    }
+
+    return { startDate: resolvedStart, endDate: resolvedEnd, days };
+};
+
 const listOwnerReservations = async (
     accountId,
     userRole,
-    { status = "all", date = "", search = "" } = {}
+    { status = "all", date = "", search = "", page, limit } = {}
 ) => {
+    const parsedPage = parsePositiveIntParam(page, "page", 1);
+    const parsedLimit = parsePositiveIntParam(
+        limit,
+        "limit",
+        DEFAULT_RESERVATIONS_LIMIT,
+        MAX_RESERVATIONS_LIMIT
+    );
+
     const pool = await getPool();
     const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
 
-    const request = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
+    const baseRequest = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["ProfileId = @ProfileId"];
 
     if (status && status !== "all") {
         if (!ALLOWED_RESERVATION_STATUSES.includes(status)) {
             throw createHttpError(400, "Trạng thái lọc không hợp lệ.", "status");
         }
-        request.input("Status", sql.VarChar(30), status);
+        baseRequest.input("Status", sql.VarChar(30), status);
         conditions.push("Status = @Status");
     }
 
-    if (isValidCalendarDate(String(date || "").trim())) {
-        request.input("ReservationDate", sql.Date, date.trim());
+    const trimmedDate = typeof date === "string" ? date.trim() : "";
+    if (trimmedDate) {
+        if (!isValidCalendarDate(trimmedDate)) {
+            throw createHttpError(400, "Ngày lọc không hợp lệ (YYYY-MM-DD).", "date");
+        }
+        baseRequest.input("ReservationDate", sql.Date, trimmedDate);
         conditions.push("ReservationDate = @ReservationDate");
     }
 
     const trimmedSearch = typeof search === "string" ? search.trim() : "";
     if (trimmedSearch) {
-        request.input("Search", sql.NVarChar(150), `%${trimmedSearch}%`);
+        baseRequest.input("Search", sql.NVarChar(150), `%${trimmedSearch}%`);
         conditions.push("(CustomerName LIKE @Search OR CustomerPhone LIKE @Search)");
     }
 
-    const res = await request.query(`
-        SELECT
-            Id, ProfileId, CustomerName, CustomerPhone, CustomerEmail,
-            ReservationDate, StartTime, EndTime, DurationMinutes, PartySize,
-            AreaPreference, CustomerNote, Status, OwnerNote,
-            CreatedAt, UpdatedAt, ConfirmedAt, CancelledAt
-        FROM dbo.TableReservations
-        WHERE ${conditions.join(" AND ")}
-        ORDER BY ReservationDate DESC, StartTime DESC, CreatedAt DESC
-    `);
+    const whereClause = conditions.join(" AND ");
+    const offset = (parsedPage - 1) * parsedLimit;
 
-    const ids = res.recordset.map((r) => r.Id);
+    const countRequest = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
+    if (status && status !== "all") countRequest.input("Status", sql.VarChar(30), status);
+    if (trimmedDate) countRequest.input("ReservationDate", sql.Date, trimmedDate);
+    if (trimmedSearch) countRequest.input("Search", sql.NVarChar(150), `%${trimmedSearch}%`);
+
+    const [totalRes, countsRes, listRes] = await Promise.all([
+        countRequest.query(`
+            SELECT COUNT(*) AS Total
+            FROM dbo.TableReservations
+            WHERE ${whereClause}
+        `),
+        pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT Status, COUNT(*) AS Cnt
+                FROM dbo.TableReservations
+                WHERE ProfileId = @ProfileId
+                GROUP BY Status
+            `),
+        baseRequest
+            .input("Offset", sql.Int, offset)
+            .input("Limit", sql.Int, parsedLimit)
+            .query(`
+                SELECT
+                    Id, ProfileId, CustomerName, CustomerPhone, CustomerEmail,
+                    ReservationDate, StartTime, EndTime, DurationMinutes, PartySize,
+                    AreaPreference, CustomerNote, Status, OwnerNote,
+                    CreatedAt, UpdatedAt, ConfirmedAt, CancelledAt
+                FROM dbo.TableReservations
+                WHERE ${whereClause}
+                ORDER BY ReservationDate DESC, StartTime DESC, CreatedAt DESC, Id ASC
+                OFFSET @Offset ROWS FETCH NEXT @Limit ROWS ONLY
+            `)
+    ]);
+
+    const total = Number(totalRes.recordset[0]?.Total ?? 0);
+    const totalPages = total === 0 ? 0 : Math.ceil(total / parsedLimit);
+
+    const counts = {
+        pending: 0,
+        confirmed: 0,
+        rejected: 0,
+        cancelled: 0,
+        completed: 0,
+        noShow: 0
+    };
+    for (const row of countsRes.recordset || []) {
+        if (row.Status === "no_show") counts.noShow = Number(row.Cnt || 0);
+        else if (Object.prototype.hasOwnProperty.call(counts, row.Status)) {
+            counts[row.Status] = Number(row.Cnt || 0);
+        }
+    }
+
+    const ids = listRes.recordset.map((r) => r.Id);
     const tableMap = await fetchAssignedTablesMap(pool, profileId, ids);
 
-    return res.recordset.map((row) =>
-        formatReservation(row, tableMap.get(String(row.Id).toLowerCase()) || [])
-    );
+    return {
+        reservations: listRes.recordset.map((row) =>
+            formatReservation(row, tableMap.get(String(row.Id).toLowerCase()) || [])
+        ),
+        pagination: {
+            page: parsedPage,
+            limit: parsedLimit,
+            total,
+            totalPages
+        },
+        counts
+    };
+};
+
+const getOwnerReservationSchedule = async (accountId, userRole, query = {}) => {
+    const range = resolveScheduleDateRange(query);
+    const pool = await getPool();
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+
+    const [tablesRes, reservationsRes, availRes] = await Promise.all([
+        pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT Id, TableCode, TableName, AreaName, Capacity, AllowCombine, Status, SortOrder
+                FROM dbo.RestaurantTables
+                WHERE ProfileId = @ProfileId
+                ORDER BY SortOrder ASC, TableCode ASC
+            `),
+        pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .input("StartDate", sql.Date, range.startDate)
+            .input("EndDate", sql.Date, range.endDate)
+            .query(`
+                SELECT
+                    Id, CustomerName, PartySize, ReservationDate,
+                    StartTime, EndTime, DurationMinutes, Status, AreaPreference
+                FROM dbo.TableReservations
+                WHERE ProfileId = @ProfileId
+                  AND ReservationDate >= @StartDate
+                  AND ReservationDate <= @EndDate
+                  AND Status IN ('pending', 'confirmed')
+                ORDER BY ReservationDate ASC, StartTime ASC, CreatedAt ASC, Id ASC
+            `),
+        pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT DayOfWeek, StartTime, EndTime, IsDayOff
+                FROM dbo.Availabilities
+                WHERE ProfileId = @ProfileId
+                ORDER BY DayOfWeek ASC
+            `)
+    ]);
+
+    const confirmedIds = reservationsRes.recordset
+        .filter((r) => r.Status === "confirmed")
+        .map((r) => r.Id);
+    const tableMap = await fetchAssignedTablesMap(pool, profileId, confirmedIds);
+
+    return {
+        range,
+        tables: tablesRes.recordset.map((t) => ({
+            id: String(t.Id).toLowerCase(),
+            tableCode: t.TableCode,
+            tableName: t.TableName ?? null,
+            areaName: t.AreaName ?? null,
+            capacity: Number(t.Capacity),
+            allowCombine: Boolean(t.AllowCombine),
+            status: t.Status,
+            sortOrder: Number(t.SortOrder ?? 0)
+        })),
+        reservations: reservationsRes.recordset.map((r) => {
+            const idLower = String(r.Id).toLowerCase();
+            const isConfirmed = r.Status === "confirmed";
+            return {
+                reservationId: idLower,
+                customerName: r.CustomerName,
+                partySize: Number(r.PartySize),
+                reservationDate: formatDateOnly(r.ReservationDate),
+                startTime: formatTimeOnly(r.StartTime),
+                endTime: formatTimeOnly(r.EndTime),
+                durationMinutes: Number(r.DurationMinutes),
+                status: r.Status,
+                isHoldingTable: isConfirmed,
+                areaPreference: r.AreaPreference ?? null,
+                assignedTables: isConfirmed
+                    ? (tableMap.get(idLower) || []).map((t) => ({
+                          id: String(t.TableId || t.Id || t.id).toLowerCase(),
+                          tableCode: t.TableCode || t.tableCode,
+                          tableName: t.TableName ?? t.tableName ?? null,
+                          areaName: t.AreaName ?? t.areaName ?? null,
+                          capacity: Number(t.Capacity ?? t.capacity)
+                      }))
+                    : []
+            };
+        }),
+        availabilities: availRes.recordset.map((a) => ({
+            dayOfWeek: Number(a.DayOfWeek),
+            startTime: formatTimeOnly(a.StartTime),
+            endTime: formatTimeOnly(a.EndTime),
+            isDayOff: Boolean(a.IsDayOff)
+        }))
+    };
 };
 
 const getOwnerReservationById = async (accountId, userRole, reservationId) => {
@@ -943,6 +1183,7 @@ module.exports = {
     getPublicReservationOptionsBySlug,
     createPublicReservationBySlug,
     listOwnerReservations,
+    getOwnerReservationSchedule,
     getOwnerReservationById,
     confirmOwnerReservation,
     rejectOwnerReservation,

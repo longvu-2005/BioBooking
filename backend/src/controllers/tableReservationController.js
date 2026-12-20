@@ -2,16 +2,35 @@ const tableReservationService = require("../services/tableReservationService");
 
 const listReservations = async (req, res, next) => {
     try {
-        const reservations = await tableReservationService.listOwnerReservations(
+        const result = await tableReservationService.listOwnerReservations(
             req.user.id,
             req.user.role,
             {
                 status: req.query?.status,
                 date: req.query?.date,
-                search: req.query?.search
+                search: req.query?.search,
+                page: req.query?.page,
+                limit: req.query?.limit
             }
         );
-        return res.status(200).json({ success: true, data: { reservations } });
+        return res.status(200).json({ success: true, data: result });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getSchedule = async (req, res, next) => {
+    try {
+        const schedule = await tableReservationService.getOwnerReservationSchedule(
+            req.user.id,
+            req.user.role,
+            {
+                date: req.query?.date,
+                startDate: req.query?.startDate,
+                endDate: req.query?.endDate
+            }
+        );
+        return res.status(200).json({ success: true, data: schedule });
     } catch (error) {
         return next(error);
     }
@@ -122,6 +141,7 @@ const noShowReservation = async (req, res, next) => {
 
 module.exports = {
     listReservations,
+    getSchedule,
     getReservationById,
     confirmReservation,
     rejectReservation,

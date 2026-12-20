@@ -1,16 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiBell, FiChevronDown, FiLogOut, FiMenu, FiShoppingBag } from "react-icons/fi";
+import { FiBell, FiChevronDown, FiLogOut, FiMenu, FiRefreshCw, FiShoppingBag } from "react-icons/fi";
+import { resolveProfileModules } from "../../config/businessModules";
 import { useAuth } from "../../hooks/useAuth";
 import { getNotifications } from "../../services/notificationService";
 
-function Header({ pageTitle, onOpenMobileMenu, onLogout }) {
+const NOTIF_STATUS_LABELS = {
+    pending: "Chờ duyệt",
+    confirmed: "Đã xác nhận",
+    rejected: "Từ chối",
+    cancelled: "Đã hủy",
+    completed: "Hoàn thành",
+    no_show: "No-show"
+};
+
+function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null }) {
     const navigate = useNavigate();
-    const { user, profile } = useAuth();
+    const auth = useAuth();
+    const user = initialOverrides?.user ?? auth?.user;
+    const profile = initialOverrides?.profile ?? auth?.profile;
+
     const [dropdownOpen, setDropdownOpen] = useState(false);
-    const [notifOpen, setNotifOpen] = useState(false);
-    const [notifications, setNotifications] = useState([]);
+    const [notifOpen, setNotifOpen] = useState(Boolean(initialOverrides?.notifOpen));
+    const [notifications, setNotifications] = useState(initialOverrides?.notifications || []);
+    const [isNotifLoading, setIsNotifLoading] = useState(Boolean(initialOverrides?.isNotifLoading));
+    const [notifError, setNotifError] = useState(initialOverrides?.notifError || "");
+    const [reloadNotifKey, setReloadNotifKey] = useState(0);
     const [lastSeenAt, setLastSeenAt] = useState(() => {
+        if (typeof window === "undefined") return "";
         return localStorage.getItem(`notif_seen_${user?.id || "anon"}`) || "";
     });
     const [avatarError, setAvatarError] = useState(false);
@@ -39,27 +56,73 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout }) {
     }, []);
 
     useEffect(() => {
-        if (user?.role !== "owner" || !profile) {
+        if (initialOverrides?.skipFetch || user?.role !== "owner" || !profile) {
             return undefined;
         }
         const controller = new AbortController();
-        getNotifications(controller.signal)
-            .then((res) => {
-                setNotifications(res?.data?.notifications || []);
-            })
-            .catch(() => {});
+        (async () => {
+            await Promise.resolve();
+            if (controller.signal.aborted) return;
+            setIsNotifLoading(true);
+            setNotifError("");
+            try {
+                const res = await getNotifications(controller.signal);
+                if (!controller.signal.aborted) {
+                    setNotifications(res?.data?.notifications || []);
+                }
+            } catch (err) {
+                if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED" || controller.signal.aborted) {
+                    return;
+                }
+                setNotifError("Không thể tải thông báo.");
+            } finally {
+                if (!controller.signal.aborted) {
+                    setIsNotifLoading(false);
+                }
+            }
+        })();
         return () => controller.abort();
-    }, [user?.role, profile]);
+    }, [user?.role, profile, reloadNotifKey, initialOverrides?.skipFetch]);
 
-    const unreadCount = notifications.filter(
+    const enabledModules = useMemo(() => resolveProfileModules(profile), [profile]);
+    const isTableReservationMode = enabledModules.includes("table_reservation");
+
+    const visibleNotifications = useMemo(() => {
+        return notifications.filter((item) => {
+            if (!item?.entityType) return true;
+            if (isTableReservationMode) {
+                return item.entityType === "table_reservation";
+            }
+            return item.entityType === "booking";
+        });
+    }, [notifications, isTableReservationMode]);
+
+    const unreadCount = visibleNotifications.filter(
         (n) => !lastSeenAt || new Date(n.createdAt).getTime() > new Date(lastSeenAt).getTime()
     ).length;
 
     const markAllRead = () => {
         const nowIso = new Date().toISOString();
-        localStorage.setItem(`notif_seen_${user?.id || "anon"}`, nowIso);
+        if (typeof window !== "undefined") {
+            localStorage.setItem(`notif_seen_${user?.id || "anon"}`, nowIso);
+        }
         setLastSeenAt(nowIso);
     };
+
+    const resolveTargetUrl = useCallback(
+        (item) => {
+            if (typeof item?.targetUrl === "string" && item.targetUrl.startsWith("/dashboard/")) {
+                return item.targetUrl;
+            }
+            if (item?.entityType === "table_reservation" || isTableReservationMode) {
+                return item?.reservationId
+                    ? `/dashboard/reservations?reservationId=${encodeURIComponent(item.reservationId)}`
+                    : "/dashboard/reservations";
+            }
+            return "/dashboard/bookings";
+        },
+        [isTableReservationMode]
+    );
 
     return (
         <header className="dash-header">
@@ -102,11 +165,24 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout }) {
                                     </button>
                                 )}
                             </div>
-                            {notifications.length === 0 ? (
+                            {isNotifLoading ? (
+                                <div className="dash-notif-empty">Đang tải thông báo...</div>
+                            ) : notifError ? (
+                                <div className="dash-notif-empty">
+                                    <p style={{ margin: "0 0 8px" }}>{notifError}</p>
+                                    <button
+                                        type="button"
+                                        className="dash-btn dash-btn--secondary dash-btn--sm"
+                                        onClick={() => setReloadNotifKey((k) => k + 1)}
+                                    >
+                                        <FiRefreshCw /> Thử lại
+                                    </button>
+                                </div>
+                            ) : visibleNotifications.length === 0 ? (
                                 <div className="dash-notif-empty">Chưa có thông báo nào</div>
                             ) : (
                                 <div className="dash-notif-list">
-                                    {notifications.slice(0, 6).map((item) => (
+                                    {visibleNotifications.slice(0, 8).map((item) => (
                                         <button
                                             key={item.id}
                                             type="button"
@@ -114,10 +190,29 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout }) {
                                             onClick={() => {
                                                 markAllRead();
                                                 setNotifOpen(false);
-                                                navigate("/dashboard/bookings");
+                                                const targetUrl = resolveTargetUrl(item);
+                                                navigate(targetUrl);
+                                                if (
+                                                    typeof window !== "undefined" &&
+                                                    item?.reservationId &&
+                                                    targetUrl.startsWith("/dashboard/reservations")
+                                                ) {
+                                                    window.dispatchEvent(
+                                                        new CustomEvent("longbio:reservation-deeplink", {
+                                                            detail: { reservationId: item.reservationId }
+                                                        })
+                                                    );
+                                                }
                                             }}
                                         >
-                                            <div className="dash-notif-item__title">{item.title}</div>
+                                            <div className="dash-notif-item__top">
+                                                <span className="dash-notif-item__title">{item.title}</span>
+                                                {item.status && (
+                                                    <span className={`rest-badge rest-badge--${item.status}`}>
+                                                        {NOTIF_STATUS_LABELS[item.status] || item.status}
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div className="dash-notif-item__msg">{item.message}</div>
                                         </button>
                                     ))}

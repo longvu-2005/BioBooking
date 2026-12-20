@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(authenticate);
 
 router.get("/", tableReservationController.listReservations);
+router.get("/schedule", tableReservationController.getSchedule);
 router.get("/:id", tableReservationController.getReservationById);
 router.patch("/:id/confirm", tableReservationController.confirmReservation);
 router.patch("/:id/reject", tableReservationController.rejectReservation);

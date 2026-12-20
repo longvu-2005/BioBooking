@@ -271,6 +271,7 @@
     right: 0;
     top: calc(100% + 8px);
     width: 300px;
+    max-width: calc(100vw - 24px);
     background: #ffffff;
     border: 1px solid #ede9fe;
     border-radius: 14px;
@@ -326,6 +327,13 @@
 
 .dash-notif-item:hover {
     background-color: #f5f3ff;
+}
+
+.dash-notif-item__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
 }
 
 .dash-notif-item__title {
