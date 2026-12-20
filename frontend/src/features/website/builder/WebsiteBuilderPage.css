@@ -1458,3 +1458,107 @@
     align-items: center;
     gap: 4px;
 }
+
+.wb-save-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.wb-save-pill.is-saved {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.wb-save-pill.is-dirty {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.wb-save-pill.is-saving {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+
+.wb-save-pill.is-error,
+.wb-save-pill.is-conflict {
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+}
+
+.wb-badge--pending-pub {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.wb-btn-publish {
+    background: #0f766e;
+}
+
+.wb-modal-backdrop--version {
+    z-index: 85;
+}
+
+.wb-version-modal {
+    max-width: 720px;
+}
+
+.wb-version-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+.wb-version-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--color-border-soft);
+    background: #ffffff;
+}
+
+.wb-version-row__main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.wb-version-row__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wb-version-row__note {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-text);
+}
+
+.wb-version-row__meta {
+    font-size: 11px;
+    color: var(--color-text-muted);
+}
+
+.wb-version-row__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wb-version-skeleton {
+    height: 76px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%);
+    background-size: 200% 100%;
+}

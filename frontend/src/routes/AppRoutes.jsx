@@ -9,6 +9,7 @@ import DashboardPage from "../features/dashboard/DashboardPage";
 import OnboardingPage from "../features/onboarding/OnboardingPage";
 import ProfileManagementPage from "../features/profile/ProfileManagementPage";
 import PublicBioPage from "../features/public/PublicBioPage";
+import PublicWebsitePage from "../features/public/PublicWebsitePage";
 import ServicesPage from "../features/services/ServicesPage";
 import SettingsPage from "../features/settings/SettingsPage";
 import WebsitePagesPage from "../features/website/WebsitePagesPage";
@@ -89,6 +90,7 @@ function AppRoutes() {
                     }
                 />
                 <Route path="/public/:slug" element={<PublicBioPage />} />
+                <Route path="/public/:slug/:pageSlug" element={<PublicWebsitePage />} />
                 <Route path="*" element={<NotFoundPage />} />
             </Routes>
         </BrowserRouter>

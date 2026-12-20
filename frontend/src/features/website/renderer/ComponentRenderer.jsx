@@ -1,4 +1,5 @@
 import { FiAlertTriangle, FiCalendar, FiClock, FiImage, FiMapPin, FiPhone, FiShare2 } from "react-icons/fi";
+import PublicBookingWidget from "../../public/PublicBookingWidget";
 import DropSlot from "./DropSlot";
 import { getComponentDefinition } from "../registry/componentRegistry";
 import {
@@ -331,6 +332,16 @@ function ComponentRenderer({
                 }
                 if (inlineStyles.boxShadow !== undefined) {
                     bookingStyle.boxShadow = inlineStyles.boxShadow;
+                }
+                if (mode === "public" && liveData?.profile?.slug) {
+                    return (
+                        <PublicBookingWidget
+                            slug={liveData.profile.slug}
+                            services={services}
+                            title={props.title || "Đặt lịch ngay"}
+                            bookingStyle={bookingStyle}
+                        />
+                    );
                 }
                 return (
                     <div className="wb-booking-preview" style={bookingStyle}>

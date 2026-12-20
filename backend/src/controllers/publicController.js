@@ -38,8 +38,31 @@ const createPublicBooking = async (req, res, next) => {
     }
 };
 
+const getPublicWebsiteOverview = async (req, res, next) => {
+    try {
+        const data = await publicService.getPublicWebsiteOverviewBySlug(req.params.slug);
+        return res.status(200).json({ success: true, data });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getPublicPublishedPage = async (req, res, next) => {
+    try {
+        const data = await publicService.getPublicPublishedPageBySlug(
+            req.params.slug,
+            req.params.pageSlug
+        );
+        return res.status(200).json({ success: true, data });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     getPublicBio,
     getPublicSlots,
-    createPublicBooking
+    createPublicBooking,
+    getPublicWebsiteOverview,
+    getPublicPublishedPage
 };

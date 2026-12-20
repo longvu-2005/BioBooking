@@ -27,6 +27,11 @@ router.post("/pages", websiteController.createPage);
 router.post("/pages/from-template", websiteController.createPageFromTemplate);
 router.get("/pages/:pageId", websiteController.getPageById);
 router.put("/pages/:pageId/draft", websiteController.savePageDraft);
+router.post("/pages/:pageId/publish", websiteController.publishPage);
+router.post("/pages/:pageId/unpublish", websiteController.unpublishPage);
+router.get("/pages/:pageId/versions", websiteController.listPageVersions);
+router.get("/pages/:pageId/versions/:versionId", websiteController.getPageVersionById);
+router.post("/pages/:pageId/versions/:versionId/restore", websiteController.restorePageVersion);
 router.get("/pages/:pageId/preview", websiteController.getPagePreview);
 
 router.post("/assets", singleAssetUploadMiddleware, websiteAssetController.uploadAsset);

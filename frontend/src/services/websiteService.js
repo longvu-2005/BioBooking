@@ -107,3 +107,58 @@ export const formatAssetApiError = (err, fallback = "Thao tác với hình ảnh
     if (status >= 500) return serverMsg || "Lỗi máy chủ khi xử lý hình ảnh. Vui lòng thử lại.";
     return serverMsg || err?.message || fallback;
 };
+
+export const publishPage = async (pageId, payload) => {
+    const response = await api.post(`/website/pages/${pageId}/publish`, payload);
+    return response.data;
+};
+
+export const listPageVersions = async (pageId, params = {}, config = {}) => {
+    const response = await api.get(`/website/pages/${pageId}/versions`, { ...config, params });
+    return response.data;
+};
+
+export const getPageVersionById = async (pageId, versionId, config = {}) => {
+    const response = await api.get(`/website/pages/${pageId}/versions/${versionId}`, config);
+    return response.data;
+};
+
+export const restorePageVersion = async (pageId, versionId, payload) => {
+    const response = await api.post(`/website/pages/${pageId}/versions/${versionId}/restore`, payload);
+    return response.data;
+};
+
+export const unpublishPage = async (pageId, payload = {}) => {
+    const response = await api.post(`/website/pages/${pageId}/unpublish`, payload);
+    return response.data;
+};
+
+export const formatVersioningApiError = (err, fallback = "Thao tác thất bại. Vui lòng thử lại.") => {
+    const status = err?.response?.status;
+    const code = err?.response?.data?.code;
+    const serverMsg = err?.response?.data?.message;
+
+    if (code === "PUBLISHED_VERSION_CONFLICT") {
+        return (
+            serverMsg ||
+            "Trạng thái xuất bản đã thay đổi ở phiên khác (409). Vui lòng tải lại trang."
+        );
+    }
+    if (status === 409 || code === "DRAFT_VERSION_CONFLICT") {
+        return (
+            serverMsg ||
+            "Bản nháp đã được thay đổi ở phiên khác (409). Vui lòng tải lại trang để đồng bộ."
+        );
+    }
+    if (code === "INVALID_ASSET_REFERENCE") {
+        return (
+            serverMsg ||
+            "Ảnh trong phiên bản cũ không còn khả dụng hoặc đã bị xóa. Không thể khôi phục."
+        );
+    }
+    if (status === 401) return serverMsg || "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+    if (status === 404) return serverMsg || "Không tìm thấy trang hoặc phiên bản tương ứng.";
+    if (status === 400) return serverMsg || "Dữ liệu yêu cầu không hợp lệ.";
+    if (status >= 500) return serverMsg || "Lỗi máy chủ. Vui lòng thử lại sau.";
+    return serverMsg || err?.message || fallback;
+};

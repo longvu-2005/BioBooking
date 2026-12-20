@@ -9,11 +9,12 @@ const { buildAssetsMapForSite } = require("./websiteAssetService");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-const createHttpError = (statusCode, message, field = null) => {
+const createHttpError = (statusCode, message, field = null, appCode = null) => {
     const error = new Error(message);
     error.statusCode = statusCode;
     error.isOperational = true;
     if (field) error.field = field;
+    if (appCode) error.appCode = appCode;
     return error;
 };
 
@@ -479,59 +480,96 @@ const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
         throw createHttpError(404, "Website Site chưa được khởi tạo.");
     }
 
-    const existingRes = await pool
-        .request()
-        .input("Id", sql.UniqueIdentifier, pageId)
-        .input("SiteId", sql.UniqueIdentifier, site.Id)
-        .query(`
-            SELECT Id, PageType, DraftVersion
-            FROM dbo.WebsitePages
-            WHERE Id = @Id AND SiteId = @SiteId
-        `);
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
 
-    if (existingRes.recordset.length === 0) {
-        throw createHttpError(404, "Không tìm thấy trang website.");
+    try {
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        const existingRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id, PageType, DraftVersion
+                FROM dbo.WebsitePages ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @Id AND SiteId = @SiteId
+            `);
+
+        if (existingRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy trang website.");
+        }
+
+        const existingPage = existingRes.recordset[0];
+        if (Number(existingPage.DraftVersion) !== expectedDraftVersion) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        const validation = validateWebsiteDocument(draftJson, existingPage.PageType);
+        if (!validation.valid) {
+            throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
+        }
+
+        await validateDocumentAssetOwnership(transaction || pool, site.Id, draftJson);
+
+        const updateRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .input("DraftJson", sql.NVarChar(sql.MAX), validation.serialized)
+            .input("ExpectedDraftVersion", sql.Int, expectedDraftVersion)
+            .query(`
+                UPDATE dbo.WebsitePages
+                SET
+                    DraftJson = @DraftJson,
+                    DraftVersion = DraftVersion + 1,
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT
+                    INSERTED.Id, INSERTED.SiteId, INSERTED.PageType, INSERTED.Name,
+                    INSERTED.Slug, INSERTED.SeoDescription, INSERTED.IsHome,
+                    INSERTED.DraftVersion, INSERTED.PublishedVersion, INSERTED.IsPublished,
+                    INSERTED.CreatedAt, INSERTED.UpdatedAt, INSERTED.PublishedAt
+                WHERE Id = @Id
+                  AND SiteId = @SiteId
+                  AND DraftVersion = @ExpectedDraftVersion
+            `);
+
+        if (updateRes.recordset.length === 0) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        return formatPageSummary(updateRes.recordset[0]);
+    } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback errors
+            }
+        }
+        if (error?.isOperational) {
+            throw error;
+        }
+        throw createHttpError(500, "Không thể lưu bản nháp. Dữ liệu được giữ nguyên.");
     }
-
-    const existingPage = existingRes.recordset[0];
-    const validation = validateWebsiteDocument(draftJson, existingPage.PageType);
-    if (!validation.valid) {
-        throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
-    }
-
-    await validateDocumentAssetOwnership(pool, site.Id, draftJson);
-
-    const updateRes = await pool
-        .request()
-        .input("Id", sql.UniqueIdentifier, pageId)
-        .input("SiteId", sql.UniqueIdentifier, site.Id)
-        .input("DraftJson", sql.NVarChar(sql.MAX), validation.serialized)
-        .input("ExpectedDraftVersion", sql.Int, expectedDraftVersion)
-        .query(`
-            UPDATE dbo.WebsitePages
-            SET
-                DraftJson = @DraftJson,
-                DraftVersion = DraftVersion + 1,
-                UpdatedAt = SYSUTCDATETIME()
-            OUTPUT
-                INSERTED.Id, INSERTED.SiteId, INSERTED.PageType, INSERTED.Name,
-                INSERTED.Slug, INSERTED.SeoDescription, INSERTED.IsHome,
-                INSERTED.DraftVersion, INSERTED.PublishedVersion, INSERTED.IsPublished,
-                INSERTED.CreatedAt, INSERTED.UpdatedAt, INSERTED.PublishedAt
-            WHERE Id = @Id
-              AND SiteId = @SiteId
-              AND DraftVersion = @ExpectedDraftVersion
-        `);
-
-    if (updateRes.recordset.length === 0) {
-        throw createHttpError(
-            409,
-            "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
-            "expectedDraftVersion"
-        );
-    }
-
-    return formatPageSummary(updateRes.recordset[0]);
 };
 
 const getPagePreview = async (accountId, userRole, pageId) => {
@@ -624,6 +662,624 @@ const getPagePreview = async (accountId, userRole, pageId) => {
     };
 };
 
+const publishPage = async (accountId, userRole, pageId, payload = {}) => {
+    if (!UUID_REGEX.test(String(pageId || ""))) {
+        throw createHttpError(400, "ID trang không hợp lệ.");
+    }
+
+    const { expectedDraftVersion, note } = payload;
+    if (!Number.isInteger(expectedDraftVersion) || expectedDraftVersion < 1) {
+        throw createHttpError(400, "expectedDraftVersion phải là số nguyên >= 1.", "expectedDraftVersion");
+    }
+
+    let normalizedNote = null;
+    if (note !== undefined && note !== null) {
+        if (typeof note !== "string") {
+            throw createHttpError(400, "Ghi chú phiên bản (note) phải là chuỗi ký tự.", "note");
+        }
+        const trimmed = note.trim();
+        if (trimmed.length > 300) {
+            throw createHttpError(400, "Ghi chú phiên bản (note) tối đa 300 ký tự.", "note");
+        }
+        normalizedNote = trimmed || null;
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
+    try {
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        // Acquire site-level lock before page/version locks to keep a consistent lock order
+        // (WebsiteSites -> WebsitePages) with unpublishPage and serialize site status updates.
+        await getRequest()
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id
+                FROM dbo.WebsiteSites ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @SiteId
+            `);
+
+        const pageRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id, SiteId, PageType, DraftJson, DraftVersion, PublishedVersion, IsPublished
+                FROM dbo.WebsitePages ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @Id AND SiteId = @SiteId
+            `);
+
+        if (pageRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy trang website.");
+        }
+
+        const pageRow = pageRes.recordset[0];
+        if (Number(pageRow.DraftVersion) !== expectedDraftVersion) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        const draftObj = safeJsonParse(pageRow.DraftJson, null);
+        const validation = validateWebsiteDocument(draftObj, pageRow.PageType);
+        if (!validation.valid) {
+            throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
+        }
+
+        await validateDocumentAssetOwnership(transaction || pool, site.Id, draftObj);
+
+        const nextVerRes = await getRequest()
+            .input("PageId", sql.UniqueIdentifier, pageId)
+            .query(`
+                SELECT ISNULL(MAX(VersionNumber), 0) + 1 AS NextVersion
+                FROM dbo.WebsitePageVersions ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE PageId = @PageId
+            `);
+
+        const nextVersion = Number(nextVerRes.recordset[0]?.NextVersion || 1);
+
+        let insertedVersion;
+        try {
+            const verInsertRes = await getRequest()
+                .input("PageId", sql.UniqueIdentifier, pageId)
+                .input("VersionNumber", sql.Int, nextVersion)
+                .input("DocumentJson", sql.NVarChar(sql.MAX), validation.serialized)
+                .input("Note", sql.NVarChar(300), normalizedNote)
+                .input("CreatedBy", sql.UniqueIdentifier, accountId)
+                .query(`
+                    INSERT INTO dbo.WebsitePageVersions (
+                        PageId, VersionNumber, DocumentJson, Note, CreatedBy
+                    )
+                    OUTPUT INSERTED.Id, INSERTED.VersionNumber, INSERTED.CreatedAt
+                    VALUES (
+                        @PageId, @VersionNumber, @DocumentJson, @Note, @CreatedBy
+                    )
+                `);
+            insertedVersion = verInsertRes.recordset[0];
+        } catch (verErr) {
+            if (verErr?.number === 2601 || verErr?.number === 2627) {
+                throw createHttpError(
+                    409,
+                    "Xung đột phiên bản khi xuất bản. Vui lòng thử lại.",
+                    "expectedDraftVersion",
+                    "DRAFT_VERSION_CONFLICT"
+                );
+            }
+            throw verErr;
+        }
+
+        const updatePageRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .input("PublishedJson", sql.NVarChar(sql.MAX), validation.serialized)
+            .input("PublishedVersion", sql.Int, nextVersion)
+            .input("ExpectedDraftVersion", sql.Int, expectedDraftVersion)
+            .query(`
+                UPDATE dbo.WebsitePages
+                SET
+                    PublishedJson = @PublishedJson,
+                    PublishedVersion = @PublishedVersion,
+                    IsPublished = 1,
+                    PublishedAt = SYSUTCDATETIME(),
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT
+                    INSERTED.Id, INSERTED.IsPublished, INSERTED.PublishedVersion,
+                    INSERTED.PublishedAt, INSERTED.DraftVersion
+                WHERE Id = @Id
+                  AND SiteId = @SiteId
+                  AND DraftVersion = @ExpectedDraftVersion
+            `);
+
+        if (updatePageRes.recordset.length === 0) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        const siteUpdateRes = await getRequest()
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                UPDATE dbo.WebsiteSites
+                SET Status = 'published',
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT INSERTED.Status
+                WHERE Id = @SiteId
+            `);
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        const updatedPage = updatePageRes.recordset[0];
+        const updatedSite = siteUpdateRes.recordset[0];
+
+        return {
+            pageId: updatedPage.Id,
+            isPublished: Boolean(updatedPage.IsPublished),
+            publishedVersion: Number(updatedPage.PublishedVersion),
+            publishedAt: updatedPage.PublishedAt,
+            draftVersion: Number(updatedPage.DraftVersion),
+            siteStatus: updatedSite?.Status || "published",
+            versionId: insertedVersion?.Id || null,
+            note: normalizedNote
+        };
+    } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback errors
+            }
+        }
+        if (error?.isOperational) {
+            throw error;
+        }
+        throw createHttpError(500, "Không thể xuất bản trang website. Dữ liệu được giữ nguyên.");
+    }
+};
+
+const unpublishPage = async (accountId, userRole, pageId, payload = {}) => {
+    if (!UUID_REGEX.test(String(pageId || ""))) {
+        throw createHttpError(400, "ID trang không hợp lệ.");
+    }
+
+    const { expectedPublishedVersion } = payload;
+    if (expectedPublishedVersion !== undefined && expectedPublishedVersion !== null) {
+        if (!Number.isInteger(expectedPublishedVersion) || expectedPublishedVersion < 1) {
+            throw createHttpError(
+                400,
+                "expectedPublishedVersion phải là số nguyên >= 1.",
+                "expectedPublishedVersion"
+            );
+        }
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
+    try {
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        // Acquire site-level lock first (WebsiteSites -> WebsitePages) to prevent
+        // race conditions and deadlocks with concurrent publishPage calls on sibling pages.
+        await getRequest()
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id
+                FROM dbo.WebsiteSites ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @SiteId
+            `);
+
+        const pageRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id, SiteId, DraftVersion, PublishedVersion, IsPublished
+                FROM dbo.WebsitePages ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @Id AND SiteId = @SiteId
+            `);
+
+        if (pageRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy trang website.");
+        }
+
+        const pageRow = pageRes.recordset[0];
+        if (!pageRow.IsPublished) {
+            throw createHttpError(
+                409,
+                "Trang hiện không ở trạng thái xuất bản.",
+                "expectedPublishedVersion",
+                "PUBLISHED_VERSION_CONFLICT"
+            );
+        }
+
+        if (
+            expectedPublishedVersion !== undefined &&
+            expectedPublishedVersion !== null &&
+            Number(pageRow.PublishedVersion) !== expectedPublishedVersion
+        ) {
+            throw createHttpError(
+                409,
+                "Phiên bản xuất bản đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedPublishedVersion",
+                "PUBLISHED_VERSION_CONFLICT"
+            );
+        }
+
+        const updatePageRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                UPDATE dbo.WebsitePages
+                SET
+                    IsPublished = 0,
+                    PublishedJson = NULL,
+                    PublishedVersion = NULL,
+                    PublishedAt = NULL,
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT
+                    INSERTED.Id, INSERTED.IsPublished, INSERTED.PublishedVersion,
+                    INSERTED.PublishedAt, INSERTED.DraftVersion
+                WHERE Id = @Id AND SiteId = @SiteId
+            `);
+
+        const remainingRes = await getRequest()
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT COUNT(*) AS PublishedCount
+                FROM dbo.WebsitePages
+                WHERE SiteId = @SiteId AND IsPublished = 1
+            `);
+
+        const remainingPublished = Number(remainingRes.recordset[0]?.PublishedCount || 0);
+        const nextSiteStatus = remainingPublished > 0 ? "published" : "draft";
+
+        await getRequest()
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .input("Status", sql.VarChar(20), nextSiteStatus)
+            .query(`
+                UPDATE dbo.WebsiteSites
+                SET Status = @Status,
+                    UpdatedAt = SYSUTCDATETIME()
+                WHERE Id = @SiteId
+            `);
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        const updatedPage = updatePageRes.recordset[0];
+        return {
+            pageId: updatedPage.Id,
+            isPublished: Boolean(updatedPage.IsPublished),
+            publishedVersion: null,
+            publishedAt: null,
+            draftVersion: Number(updatedPage.DraftVersion),
+            siteStatus: nextSiteStatus
+        };
+    } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback errors
+            }
+        }
+        if (error?.isOperational) {
+            throw error;
+        }
+        throw createHttpError(500, "Không thể hủy xuất bản trang website. Dữ liệu được giữ nguyên.");
+    }
+};
+
+const parseStrictPositiveInt = (rawVal, defaultVal, { min = 1, max = Number.MAX_SAFE_INTEGER, fieldName }) => {
+    if (rawVal === undefined || rawVal === null || rawVal === "") {
+        return defaultVal;
+    }
+    const str = String(rawVal).trim();
+    if (!/^\d+$/.test(str)) {
+        throw createHttpError(400, `${fieldName} phải là số nguyên hợp lệ.`, fieldName);
+    }
+    const num = Number(str);
+    if (!Number.isSafeInteger(num) || num < min || num > max) {
+        throw createHttpError(400, `${fieldName} phải nằm trong khoảng ${min} đến ${max}.`, fieldName);
+    }
+    return num;
+};
+
+const listPageVersions = async (accountId, userRole, pageId, query = {}) => {
+    if (!UUID_REGEX.test(String(pageId || ""))) {
+        throw createHttpError(400, "ID trang không hợp lệ.");
+    }
+
+    const page = parseStrictPositiveInt(query.page, 1, { min: 1, max: 1000000, fieldName: "page" });
+    const limit = parseStrictPositiveInt(query.limit, 10, { min: 1, max: 50, fieldName: "limit" });
+    const offset = (page - 1) * limit;
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    const pageRes = await pool
+        .request()
+        .input("Id", sql.UniqueIdentifier, pageId)
+        .input("SiteId", sql.UniqueIdentifier, site.Id)
+        .query("SELECT Id FROM dbo.WebsitePages WHERE Id = @Id AND SiteId = @SiteId");
+
+    if (pageRes.recordset.length === 0) {
+        throw createHttpError(404, "Không tìm thấy trang website.");
+    }
+
+    const [countRes, itemsRes] = await Promise.all([
+        pool
+            .request()
+            .input("PageId", sql.UniqueIdentifier, pageId)
+            .query("SELECT COUNT(*) AS TotalItems FROM dbo.WebsitePageVersions WHERE PageId = @PageId"),
+        pool
+            .request()
+            .input("PageId", sql.UniqueIdentifier, pageId)
+            .input("Offset", sql.Int, offset)
+            .input("Limit", sql.Int, limit)
+            .query(`
+                SELECT
+                    v.Id, v.PageId, v.VersionNumber, v.Note, v.CreatedAt, v.CreatedBy,
+                    a.FullName AS CreatedByName
+                FROM dbo.WebsitePageVersions v
+                LEFT JOIN dbo.Accounts a ON a.Id = v.CreatedBy
+                WHERE v.PageId = @PageId
+                ORDER BY v.VersionNumber DESC
+                OFFSET @Offset ROWS FETCH NEXT @Limit ROWS ONLY
+            `)
+    ]);
+
+    const totalItems = Number(countRes.recordset[0]?.TotalItems || 0);
+    const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+
+    return {
+        items: itemsRes.recordset.map((v) => ({
+            id: v.Id,
+            pageId: v.PageId,
+            versionNumber: Number(v.VersionNumber),
+            note: v.Note ?? null,
+            createdAt: v.CreatedAt,
+            createdBy: v.CreatedBy,
+            createdByName: v.CreatedByName ?? null
+        })),
+        pagination: {
+            page,
+            limit,
+            totalItems,
+            totalPages
+        }
+    };
+};
+
+const getPageVersionById = async (accountId, userRole, pageId, versionId) => {
+    if (!UUID_REGEX.test(String(pageId || ""))) {
+        throw createHttpError(400, "ID trang không hợp lệ.");
+    }
+    if (!UUID_REGEX.test(String(versionId || ""))) {
+        throw createHttpError(400, "ID phiên bản không hợp lệ.");
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    const res = await pool
+        .request()
+        .input("VersionId", sql.UniqueIdentifier, versionId)
+        .input("PageId", sql.UniqueIdentifier, pageId)
+        .input("SiteId", sql.UniqueIdentifier, site.Id)
+        .query(`
+            SELECT
+                v.Id, v.PageId, v.VersionNumber, v.DocumentJson, v.Note, v.CreatedAt, v.CreatedBy,
+                a.FullName AS CreatedByName
+            FROM dbo.WebsitePageVersions v
+            INNER JOIN dbo.WebsitePages p ON p.Id = v.PageId
+            LEFT JOIN dbo.Accounts a ON a.Id = v.CreatedBy
+            WHERE v.Id = @VersionId
+              AND v.PageId = @PageId
+              AND p.SiteId = @SiteId
+        `);
+
+    if (res.recordset.length === 0) {
+        throw createHttpError(404, "Không tìm thấy phiên bản trang website.");
+    }
+
+    const row = res.recordset[0];
+    return {
+        id: row.Id,
+        pageId: row.PageId,
+        versionNumber: Number(row.VersionNumber),
+        documentJson: safeJsonParse(row.DocumentJson, null),
+        note: row.Note ?? null,
+        createdAt: row.CreatedAt,
+        createdBy: row.CreatedBy,
+        createdByName: row.CreatedByName ?? null
+    };
+};
+
+const restorePageVersion = async (accountId, userRole, pageId, versionId, payload = {}) => {
+    if (!UUID_REGEX.test(String(pageId || ""))) {
+        throw createHttpError(400, "ID trang không hợp lệ.");
+    }
+    if (!UUID_REGEX.test(String(versionId || ""))) {
+        throw createHttpError(400, "ID phiên bản không hợp lệ.");
+    }
+
+    const { expectedDraftVersion } = payload;
+    if (!Number.isInteger(expectedDraftVersion) || expectedDraftVersion < 1) {
+        throw createHttpError(400, "expectedDraftVersion phải là số nguyên >= 1.", "expectedDraftVersion");
+    }
+
+    const pool = await getPool();
+    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const site = await getSiteByProfileId(pool, profile.Id);
+
+    if (!site) {
+        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+    }
+
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
+    try {
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        const pageRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .query(`
+                SELECT Id, SiteId, PageType, DraftVersion, IsPublished, PublishedVersion, PublishedAt
+                FROM dbo.WebsitePages ${transaction ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+                WHERE Id = @Id AND SiteId = @SiteId
+            `);
+
+        if (pageRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy trang website.");
+        }
+
+        const pageRow = pageRes.recordset[0];
+        if (Number(pageRow.DraftVersion) !== expectedDraftVersion) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        const versionRes = await getRequest()
+            .input("VersionId", sql.UniqueIdentifier, versionId)
+            .input("PageId", sql.UniqueIdentifier, pageId)
+            .query(`
+                SELECT Id, PageId, VersionNumber, DocumentJson
+                FROM dbo.WebsitePageVersions
+                WHERE Id = @VersionId AND PageId = @PageId
+            `);
+
+        if (versionRes.recordset.length === 0) {
+            throw createHttpError(404, "Không tìm thấy phiên bản trang website.");
+        }
+
+        const versionRow = versionRes.recordset[0];
+        const snapshotObj = safeJsonParse(versionRow.DocumentJson, null);
+        const validation = validateWebsiteDocument(snapshotObj, pageRow.PageType);
+        if (!validation.valid) {
+            throw createHttpError(validation.statusCode, validation.errors[0], "documentJson");
+        }
+
+        await validateDocumentAssetOwnership(transaction || pool, site.Id, snapshotObj);
+
+        const updateRes = await getRequest()
+            .input("Id", sql.UniqueIdentifier, pageId)
+            .input("SiteId", sql.UniqueIdentifier, site.Id)
+            .input("DraftJson", sql.NVarChar(sql.MAX), validation.serialized)
+            .input("ExpectedDraftVersion", sql.Int, expectedDraftVersion)
+            .query(`
+                UPDATE dbo.WebsitePages
+                SET
+                    DraftJson = @DraftJson,
+                    DraftVersion = DraftVersion + 1,
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT
+                    INSERTED.Id, INSERTED.DraftVersion, INSERTED.IsPublished,
+                    INSERTED.PublishedVersion, INSERTED.PublishedAt
+                WHERE Id = @Id
+                  AND SiteId = @SiteId
+                  AND DraftVersion = @ExpectedDraftVersion
+            `);
+
+        if (updateRes.recordset.length === 0) {
+            throw createHttpError(
+                409,
+                "Phiên bản bản nháp đã thay đổi bởi một thao tác khác. Vui lòng tải lại.",
+                "expectedDraftVersion",
+                "DRAFT_VERSION_CONFLICT"
+            );
+        }
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        const updated = updateRes.recordset[0];
+        return {
+            pageId: updated.Id,
+            restoredFromVersionId: versionRow.Id,
+            restoredFromVersionNumber: Number(versionRow.VersionNumber),
+            draftVersion: Number(updated.DraftVersion),
+            isPublished: Boolean(updated.IsPublished),
+            publishedVersion:
+                updated.PublishedVersion !== null && updated.PublishedVersion !== undefined
+                    ? Number(updated.PublishedVersion)
+                    : null,
+            publishedAt: updated.PublishedAt ?? null
+        };
+    } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback errors
+            }
+        }
+        if (error?.isOperational) {
+            throw error;
+        }
+        throw createHttpError(500, "Không thể khôi phục phiên bản trang website. Dữ liệu được giữ nguyên.");
+    }
+};
+
 module.exports = {
     getMySite,
     createMySite,
@@ -633,6 +1289,11 @@ module.exports = {
     getPageById,
     savePageDraft,
     getPagePreview,
+    publishPage,
+    unpublishPage,
+    listPageVersions,
+    getPageVersionById,
+    restorePageVersion,
     listTemplates,
     getTemplateById,
     getTemplatePreview

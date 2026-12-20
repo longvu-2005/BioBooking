@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
     FiAlertCircle,
     FiCalendar,
@@ -12,8 +12,12 @@ import {
 import {
     createPublicBooking,
     getPublicBio,
-    getPublicSlots
+    getPublicPublishedPage,
+    getPublicSlots,
+    getPublicWebsiteOverview
 } from "../../services/publicService";
+import { useViewportDevice } from "../website/renderer/useViewportDevice";
+import WebsiteRenderer from "../website/renderer/WebsiteRenderer";
 import "./PublicBioPage.css";
 
 const THEME_PALETTES = {
@@ -54,8 +58,11 @@ const formatCurrencyVND = (amount) =>
 
 function PublicBioPage() {
     const { slug } = useParams();
+    const viewportDevice = useViewportDevice("desktop");
 
     const [bioData, setBioData] = useState(null);
+    const [publishedSitePages, setPublishedSitePages] = useState([]);
+    const [publishedBioPage, setPublishedBioPage] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [avatarError, setAvatarError] = useState(false);
@@ -87,6 +94,23 @@ function PublicBioPage() {
                 setLoadError("");
                 if (data?.profile?.shopName) {
                     document.title = `${data.profile.shopName} - Đặt lịch trực tuyến | LongBio`;
+                }
+
+                try {
+                    const overviewRes = await getPublicWebsiteOverview(slug, controller.signal);
+                    const sitePages = overviewRes?.data?.pages || [];
+                    setPublishedSitePages(sitePages);
+                    const homeBio = sitePages.find((p) => p.pageType === "bio" || p.isHome);
+                    if (homeBio?.slug) {
+                        const pageRes = await getPublicPublishedPage(slug, homeBio.slug, controller.signal);
+                        if (!controller.signal.aborted) {
+                            setPublishedBioPage(pageRes?.data || null);
+                        }
+                    } else if (!controller.signal.aborted) {
+                        setPublishedBioPage(null);
+                    }
+                } catch {
+                    // Fallback gracefully to legacy Bio view when website overview is unavailable
                 }
             } catch (error) {
                 if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
@@ -260,6 +284,39 @@ function PublicBioPage() {
     }
 
     const { profile, services, availabilities } = bioData;
+
+    if (publishedBioPage?.page?.documentJson) {
+        const landingPages = publishedSitePages.filter((p) => p.pageType === "landing");
+        return (
+            <main className="wb-public-page">
+                {landingPages.length > 0 && (
+                    <nav className="wb-public-nav" aria-label="Trang cửa hàng">
+                        {landingPages.map((lp) => (
+                            <Link
+                                key={lp.id}
+                                to={`/public/${encodeURIComponent(slug)}/${encodeURIComponent(lp.slug)}`}
+                                className="wb-public-nav__link"
+                            >
+                                {lp.name}
+                            </Link>
+                        ))}
+                    </nav>
+                )}
+                <WebsiteRenderer
+                    document={publishedBioPage.page.documentJson}
+                    device={viewportDevice}
+                    mode="public"
+                    liveData={{
+                        profile: publishedBioPage.profile || profile,
+                        services: publishedBioPage.services || services || [],
+                        availabilities: publishedBioPage.availabilities || availabilities || [],
+                        assetsMap: publishedBioPage.assetsMap || {}
+                    }}
+                />
+            </main>
+        );
+    }
+
     const palette = THEME_PALETTES[profile.themeColor] || THEME_PALETTES.pink;
     const initial = profile.shopName.trim().charAt(0).toUpperCase();
     const showAvatar = Boolean(profile.avatarUrl) && !avatarError;

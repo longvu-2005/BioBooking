@@ -1,6 +1,8 @@
 import {
     FiArrowLeft,
+    FiClock,
     FiEye,
+    FiEyeOff,
     FiMonitor,
     FiRotateCcw,
     FiRotateCw,
@@ -9,6 +11,7 @@ import {
     FiTablet,
     FiUploadCloud
 } from "react-icons/fi";
+import { derivePublishedStatus } from "../engine/versioningActions";
 
 function BuilderToolbar({
     page,
@@ -18,6 +21,14 @@ function BuilderToolbar({
     onTogglePreview,
     onSaveDraft,
     isSaving,
+    saveState = "saved",
+    isDirty = false,
+    onOpenPublish,
+    isPublishing = false,
+    onOpenUnpublish,
+    isUnpublishing = false,
+    lastPublishedDraftVersion = null,
+    onOpenVersionHistory,
     isLoadingPreview,
     onBack,
     canUndo = false,
@@ -25,6 +36,12 @@ function BuilderToolbar({
     onUndo,
     onRedo
 }) {
+    const publishedStatus = derivePublishedStatus({
+        page,
+        isDirty,
+        lastPublishedDraftVersion
+    });
+
     return (
         <header className="wb-toolbar">
             <div className="wb-toolbar__left">
@@ -42,13 +59,28 @@ function BuilderToolbar({
                     <span className="wb-toolbar__page-name">{page?.name || "Đang tải..."}</span>
                     <div className="wb-toolbar__badges">
                         <span className="wb-badge wb-badge--draft">Draft v{page?.draftVersion ?? 1}</span>
-                        {page?.isPublished ? (
-                            <span className="wb-badge wb-badge--published">
-                                Published v{page.publishedVersion}
-                            </span>
-                        ) : (
-                            <span className="wb-badge wb-badge--draft">Chưa xuất bản</span>
-                        )}
+                        <span className={`wb-save-pill is-${saveState}`} aria-live="polite">
+                            {saveState === "saving"
+                                ? "Đang lưu..."
+                                : saveState === "conflict"
+                                ? "Xung đột (409)"
+                                : saveState === "error"
+                                ? "Lỗi lưu"
+                                : saveState === "dirty"
+                                ? "Chưa lưu"
+                                : "Đã lưu"}
+                        </span>
+                        <span
+                            className={`wb-badge ${
+                                publishedStatus.kind === "published"
+                                    ? "wb-badge--published"
+                                    : publishedStatus.kind === "published_with_pending_draft"
+                                    ? "wb-badge--pending-pub"
+                                    : "wb-badge--draft"
+                            }`}
+                        >
+                            {publishedStatus.label}
+                        </span>
                     </div>
                 </div>
             </div>
@@ -116,28 +148,59 @@ function BuilderToolbar({
                     disabled={isLoadingPreview}
                 >
                     <FiEye />
-                    <span>{isLoadingPreview ? "Đang tải..." : isPreviewMode ? "Thoát Preview" : "Preview"}</span>
+                    <span>
+                        {isLoadingPreview
+                            ? "Đang tải..."
+                            : isPreviewMode
+                            ? "Thoát Preview"
+                            : "Draft Preview"}
+                    </span>
+                </button>
+
+                <button
+                    type="button"
+                    className="wb-tool-btn"
+                    onClick={onOpenVersionHistory}
+                    disabled={!page}
+                    title="Xem lịch sử các phiên bản đã xuất bản"
+                >
+                    <FiClock />
+                    <span>Lịch sử</span>
                 </button>
 
                 <button
                     type="button"
                     className="wb-btn-primary wb-btn-sm"
                     onClick={onSaveDraft}
-                    disabled={isSaving}
+                    disabled={isSaving || (!isDirty && saveState === "saved")}
                 >
                     <FiSave />
-                    <span>{isSaving ? "Đang lưu..." : "Lưu bản nháp"}</span>
+                    <span>{isSaving ? "Đang lưu..." : isDirty ? "Lưu bản nháp *" : "Lưu bản nháp"}</span>
                 </button>
 
                 <button
                     type="button"
-                    className="wb-tool-btn wb-tool-btn--disabled"
-                    disabled
-                    title="Xuất bản sẽ triển khai ở Group tiếp theo"
+                    className="wb-btn-primary wb-btn-sm wb-btn-publish"
+                    onClick={onOpenPublish}
+                    disabled={!page || isSaving || isPublishing || isUnpublishing}
+                    title="Xuất bản bản nháp lên website công khai"
                 >
                     <FiUploadCloud />
-                    <span>Publish (Sắp có)</span>
+                    <span>{isPublishing ? "Đang xuất bản..." : "Publish"}</span>
                 </button>
+
+                {page?.isPublished && (
+                    <button
+                        type="button"
+                        className="wb-tool-btn"
+                        onClick={onOpenUnpublish}
+                        disabled={isSaving || isPublishing || isUnpublishing}
+                        title="Hủy xuất bản trang khỏi website công khai"
+                    >
+                        <FiEyeOff />
+                        <span>{isUnpublishing ? "Đang hủy..." : "Unpublish"}</span>
+                    </button>
+                )}
             </div>
         </header>
     );

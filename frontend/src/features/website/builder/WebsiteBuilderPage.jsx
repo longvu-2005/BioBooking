@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiCheckCircle, FiRefreshCw } from "react-icons/fi";
-import { getPageById, getPagePreview, savePageDraft } from "../../../services/websiteService";
+import {
+    formatVersioningApiError,
+    getPageById,
+    getPagePreview,
+    publishPage,
+    restorePageVersion,
+    savePageDraft,
+    unpublishPage
+} from "../../../services/websiteService";
 import {
     addEmptySection,
     canDropIntoTarget,
@@ -32,11 +40,23 @@ import {
     setNodeStyleProperty,
     setNodeVisibility
 } from "../engine/styleUpdateEngine";
+import { deriveSaveState, serializeDocumentForSaveCheck } from "../engine/saveStateUtils";
+import {
+    executePublishAction,
+    executeRestoreVersionAction,
+    executeSaveDraftAction,
+    executeUnpublishAction
+} from "../engine/versioningActions";
 import AssetLibraryModal from "./AssetLibraryModal";
 import BuilderCanvas from "./BuilderCanvas";
 import BuilderInspector from "./BuilderInspector";
 import BuilderLeftSidebar from "./BuilderLeftSidebar";
 import BuilderToolbar from "./BuilderToolbar";
+import PublishConfirmModal from "./PublishConfirmModal";
+import RestoreConfirmModal from "./RestoreConfirmModal";
+import UnpublishConfirmModal from "./UnpublishConfirmModal";
+import VersionDetailModal from "./VersionDetailModal";
+import VersionHistoryModal from "./VersionHistoryModal";
 import "./WebsiteBuilderPage.css";
 
 function WebsiteBuilderPage() {
@@ -56,6 +76,24 @@ function WebsiteBuilderPage() {
     const [actionSuccess, setActionSuccess] = useState("");
 
     const [isSaving, setIsSaving] = useState(false);
+    const [savedSnapshotJson, setSavedSnapshotJson] = useState("");
+    const [saveErrorState, setSaveErrorState] = useState(null);
+    const [lastPublishedDraftVersion, setLastPublishedDraftVersion] = useState(null);
+
+    const [showPublishModal, setShowPublishModal] = useState(false);
+    const [isPublishing, setIsPublishing] = useState(false);
+    const [publishError, setPublishError] = useState("");
+
+    const [showUnpublishModal, setShowUnpublishModal] = useState(false);
+    const [isUnpublishing, setIsUnpublishing] = useState(false);
+    const [unpublishError, setUnpublishError] = useState("");
+
+    const [showVersionHistory, setShowVersionHistory] = useState(false);
+    const [detailVersion, setDetailVersion] = useState(null);
+    const [restoreTargetVersion, setRestoreTargetVersion] = useState(null);
+    const [isRestoring, setIsRestoring] = useState(false);
+    const [restoreError, setRestoreError] = useState("");
+
     const [isPreviewMode, setIsPreviewMode] = useState(false);
     const [showHiddenElements, setShowHiddenElements] = useState(true);
     const [isLoadingPreview, setIsLoadingPreview] = useState(false);
@@ -70,6 +108,7 @@ function WebsiteBuilderPage() {
         setLoadError("");
         setActionError("");
         setActionSuccess("");
+        setSaveErrorState(null);
         setReloadKey((k) => k + 1);
     }, []);
 
@@ -84,6 +123,11 @@ function WebsiteBuilderPage() {
                 const loadedPage = res?.data?.page || null;
                 setPage(loadedPage);
                 setHistory(createHistoryState(loadedPage?.draftJson || null));
+                setSavedSnapshotJson(serializeDocumentForSaveCheck(loadedPage?.draftJson || null));
+                setSaveErrorState(null);
+                setLastPublishedDraftVersion(
+                    loadedPage?.isPublished ? loadedPage.draftVersion : null
+                );
                 setLiveData((prev) => ({
                     ...(prev || {}),
                     assetsMap: loadedPage?.assetsMap || {}
@@ -112,40 +156,189 @@ function WebsiteBuilderPage() {
         };
     }, [pageId, reloadKey]);
 
+    const currentSerializedDraft = useMemo(
+        () => serializeDocumentForSaveCheck(draftJson),
+        [draftJson]
+    );
+    const isDirty = Boolean(
+        savedSnapshotJson && currentSerializedDraft && currentSerializedDraft !== savedSnapshotJson
+    );
+    const saveState = deriveSaveState({ isSaving, saveErrorState, isDirty });
+
+    useEffect(() => {
+        if (!isDirty) return undefined;
+        const handleBeforeUnload = (e) => {
+            e.preventDefault();
+            e.returnValue = "";
+        };
+        window.addEventListener("beforeunload", handleBeforeUnload);
+        return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+    }, [isDirty]);
+
     const handleSaveDraft = async () => {
         if (!page || !draftJson || isSaving) return;
         setIsSaving(true);
+        setSaveErrorState(null);
         setActionError("");
         setActionSuccess("");
 
         try {
-            const res = await savePageDraft(page.id, {
-                expectedDraftVersion: page.draftVersion,
-                draftJson
+            const result = await executeSaveDraftAction({
+                page,
+                draftJson,
+                isSaving: false,
+                savePageDraftFn: savePageDraft,
+                formatErrorFn: formatVersioningApiError
             });
-            const updated = res?.data?.page;
-            if (updated) {
-                setPage((prev) => ({
-                    ...prev,
-                    ...updated,
-                    draftJson
-                }));
-            }
-            setActionSuccess(`Đã lưu bản nháp v${updated?.draftVersion ?? page.draftVersion + 1}.`);
-        } catch (err) {
-            const status = err.response?.status;
-            if (status === 409) {
-                setActionError(
-                    err.response?.data?.message ||
-                        "Bản nháp đã bị thay đổi ở phiên khác (409). Vui lòng tải lại trang."
-                );
-            } else if (status === 413) {
-                setActionError("Nội dung trang vượt quá giới hạn 512KB (413).");
-            } else {
-                setActionError(err.response?.data?.message || "Không thể lưu bản nháp.");
+            if (result.ok) {
+                const updated = result.updatedPage;
+                if (updated) {
+                    setPage((prev) => ({
+                        ...prev,
+                        ...updated,
+                        draftJson
+                    }));
+                }
+                setSavedSnapshotJson(result.savedSnapshotJson);
+                setActionSuccess(`Đã lưu bản nháp v${result.nextDraftVersion}.`);
+            } else if (!result.skipped) {
+                setSaveErrorState(result.errorKind);
+                setActionError(result.message);
             }
         } finally {
             setIsSaving(false);
+        }
+    };
+
+    const handleOpenPublishModal = () => {
+        setActionError("");
+        setActionSuccess("");
+        setPublishError("");
+        if (isSaving) return;
+        if (isDirty) {
+            setActionError(
+                "Vui lòng Lưu bản nháp trước khi Xuất bản để đảm bảo xuất bản đúng nội dung mới nhất."
+            );
+            return;
+        }
+        setShowPublishModal(true);
+    };
+
+    const handleConfirmPublish = async (note) => {
+        if (!page || isSaving || isPublishing) return;
+        setIsPublishing(true);
+        setPublishError("");
+
+        try {
+            const result = await executePublishAction({
+                page,
+                isDirty,
+                isSaving,
+                isPublishing: false,
+                note,
+                publishPageFn: publishPage,
+                formatErrorFn: formatVersioningApiError
+            });
+            if (result.ok) {
+                const pub = result.publishedData;
+                setPage((prev) => ({
+                    ...prev,
+                    isPublished: Boolean(pub?.isPublished ?? true),
+                    publishedVersion: pub?.publishedVersion ?? prev.publishedVersion,
+                    publishedAt: pub?.publishedAt ?? prev.publishedAt,
+                    draftVersion: pub?.draftVersion ?? prev.draftVersion
+                }));
+                setLastPublishedDraftVersion(pub?.draftVersion ?? page.draftVersion);
+                setShowPublishModal(false);
+                setActionSuccess(`Đã xuất bản thành công Version ${pub?.publishedVersion}.`);
+            } else if (!result.skipped) {
+                if (result.errorKind === "conflict") {
+                    setSaveErrorState("conflict");
+                }
+                setPublishError(result.message);
+            }
+        } finally {
+            setIsPublishing(false);
+        }
+    };
+
+    const handleConfirmUnpublish = async () => {
+        if (!page || !page.isPublished || isSaving || isPublishing || isUnpublishing) return;
+        setIsUnpublishing(true);
+        setUnpublishError("");
+
+        try {
+            const result = await executeUnpublishAction({
+                page,
+                isSaving,
+                isPublishing,
+                isUnpublishing: false,
+                unpublishPageFn: unpublishPage,
+                formatErrorFn: formatVersioningApiError
+            });
+            if (result.ok) {
+                const unpub = result.unpublishData;
+                setPage((prev) => ({
+                    ...prev,
+                    isPublished: false,
+                    publishedVersion: null,
+                    publishedAt: null,
+                    draftVersion: unpub?.draftVersion ?? prev.draftVersion
+                }));
+                setLastPublishedDraftVersion(null);
+                setShowUnpublishModal(false);
+                setActionSuccess("Đã hủy xuất bản trang website.");
+            } else if (!result.skipped) {
+                setUnpublishError(result.message);
+            }
+        } finally {
+            setIsUnpublishing(false);
+        }
+    };
+
+    const handleConfirmRestore = async (version) => {
+        if (!page || !version?.id || isRestoring) return;
+        setIsRestoring(true);
+        setRestoreError("");
+
+        try {
+            const result = await executeRestoreVersionAction({
+                page,
+                versionId: version.id,
+                isRestoring: false,
+                restorePageVersionFn: restorePageVersion,
+                getPageByIdFn: getPageById,
+                formatErrorFn: formatVersioningApiError
+            });
+
+            if (result.ok) {
+                const reloaded = result.reloadedPage;
+                if (reloaded) {
+                    setPage(reloaded);
+                    setHistory(createHistoryState(reloaded.draftJson || null));
+                    setSavedSnapshotJson(serializeDocumentForSaveCheck(reloaded.draftJson || null));
+                    setLiveData((prev) => ({
+                        ...(prev || {}),
+                        assetsMap: reloaded.assetsMap || (prev && prev.assetsMap) || {}
+                    }));
+                }
+                setSelectedNode(null);
+                setSaveErrorState(null);
+                setRestoreTargetVersion(null);
+                setDetailVersion(null);
+                setShowVersionHistory(false);
+                setActionError("");
+                setActionSuccess(
+                    `Đã khôi phục Version ${result.restoreData?.restoredFromVersionNumber ?? version.versionNumber} vào bản nháp v${result.restoreData?.draftVersion}.`
+                );
+            } else if (!result.skipped) {
+                if (result.errorKind === "conflict") {
+                    setSaveErrorState("conflict");
+                }
+                setRestoreError(result.message);
+            }
+        } finally {
+            setIsRestoring(false);
         }
     };
 
@@ -762,6 +955,17 @@ function WebsiteBuilderPage() {
                 onTogglePreview={handleTogglePreview}
                 onSaveDraft={handleSaveDraft}
                 isSaving={isSaving}
+                saveState={saveState}
+                isDirty={isDirty}
+                onOpenPublish={handleOpenPublishModal}
+                isPublishing={isPublishing}
+                onOpenUnpublish={() => {
+                    setUnpublishError("");
+                    setShowUnpublishModal(true);
+                }}
+                isUnpublishing={isUnpublishing}
+                lastPublishedDraftVersion={lastPublishedDraftVersion}
+                onOpenVersionHistory={() => setShowVersionHistory(true)}
                 isLoadingPreview={isLoadingPreview}
                 onBack={() => navigate("/dashboard/website/pages")}
                 canUndo={canUndo}
@@ -860,6 +1064,57 @@ function WebsiteBuilderPage() {
                 }}
                 onAssetUploaded={handleAssetUploaded}
                 onAssetDeleted={handleAssetDeleted}
+            />
+
+            <PublishConfirmModal
+                isOpen={showPublishModal}
+                page={page}
+                isPublishing={isPublishing}
+                error={publishError}
+                onClose={() => !isPublishing && setShowPublishModal(false)}
+                onConfirm={handleConfirmPublish}
+            />
+
+            <VersionHistoryModal
+                isOpen={showVersionHistory}
+                pageId={page?.id}
+                publishedVersion={page?.publishedVersion ?? null}
+                onClose={() => setShowVersionHistory(false)}
+                onViewDetail={(ver) => setDetailVersion(ver)}
+                onRequestRestore={(ver) => {
+                    setRestoreError("");
+                    setRestoreTargetVersion(ver);
+                }}
+            />
+
+            <VersionDetailModal
+                isOpen={Boolean(detailVersion)}
+                pageId={page?.id}
+                versionSummary={detailVersion}
+                assetsMap={liveData?.assetsMap || {}}
+                onClose={() => setDetailVersion(null)}
+                onRequestRestore={(ver) => {
+                    setRestoreError("");
+                    setRestoreTargetVersion(ver);
+                }}
+            />
+
+            <RestoreConfirmModal
+                isOpen={Boolean(restoreTargetVersion)}
+                version={restoreTargetVersion}
+                isRestoring={isRestoring}
+                error={restoreError}
+                onClose={() => !isRestoring && setRestoreTargetVersion(null)}
+                onConfirm={handleConfirmRestore}
+            />
+
+            <UnpublishConfirmModal
+                isOpen={showUnpublishModal}
+                page={page}
+                isUnpublishing={isUnpublishing}
+                error={unpublishError}
+                onClose={() => !isUnpublishing && setShowUnpublishModal(false)}
+                onConfirm={handleConfirmUnpublish}
             />
         </div>
     );
