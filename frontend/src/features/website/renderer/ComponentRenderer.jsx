@@ -1,5 +1,7 @@
 import { FiAlertTriangle, FiCalendar, FiClock, FiImage, FiMapPin, FiPhone, FiShare2 } from "react-icons/fi";
 import PublicBookingWidget from "../../public/PublicBookingWidget";
+import PublicMenuCatalogBlock from "../../public/PublicMenuCatalogBlock";
+import PublicTableReservationWidget from "../../public/PublicTableReservationWidget";
 import DropSlot from "./DropSlot";
 import { getComponentDefinition } from "../registry/componentRegistry";
 import {
@@ -375,6 +377,58 @@ function ComponentRenderer({
 
                         <button type="button" className="wb-cta-btn wb-cta-btn--disabled" disabled>
                             Đặt lịch (Preview Only)
+                        </button>
+                    </div>
+                );
+            }
+
+            case "MenuCatalog": {
+                if (mode === "public" && liveData?.profile?.slug) {
+                    return (
+                        <PublicMenuCatalogBlock
+                            slug={liveData.profile.slug}
+                            title={props.title || "Thực đơn của quán"}
+                            containerStyle={inlineStyles}
+                        />
+                    );
+                }
+                return (
+                    <div className="wb-block wb-block--menu" style={inlineStyles}>
+                        <h3 className="wb-block-title" style={textInlineStyles}>
+                            {props.title || "Thực đơn của quán"}
+                        </h3>
+                        <p className="wb-placeholder-text" style={textInlineStyles}>
+                            Khối hiển thị thực đơn công khai cho Nhà hàng / Café (tự động đồng bộ từ Quản lý Thực đơn).
+                        </p>
+                    </div>
+                );
+            }
+
+            case "TableReservation": {
+                if (mode === "public" && liveData?.profile?.slug) {
+                    return (
+                        <PublicTableReservationWidget
+                            slug={liveData.profile.slug}
+                            title={props.title || "Đặt bàn trực tuyến"}
+                            containerStyle={inlineStyles}
+                        />
+                    );
+                }
+                return (
+                    <div className="wb-booking-preview" style={inlineStyles}>
+                        <div className="wb-booking-preview__header">
+                            <FiCalendar />
+                            <div>
+                                <h3 className="wb-block-title" style={textInlineStyles}>
+                                    {props.title || "Đặt bàn trực tuyến"}
+                                </h3>
+                                <p className="wb-booking-preview__sub" style={textInlineStyles}>
+                                    Khối đặt bàn nhà hàng/café (Chế độ xem trước — không gửi yêu cầu thực tế)
+                                </p>
+                            </div>
+                        </div>
+                        <button type="button" className="wb-cta-btn wb-cta-btn--disabled" disabled>
+                            Đặt bàn (Preview Only)
                         </button>
                     </div>
                 );

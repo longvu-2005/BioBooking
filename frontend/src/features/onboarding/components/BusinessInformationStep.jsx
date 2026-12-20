@@ -1,4 +1,5 @@
 import { FiCheckCircle, FiAlertCircle, FiLoader } from "react-icons/fi";
+import { BUSINESS_TYPE_OPTIONS } from "../../../config/businessModules";
 
 function BusinessInformationStep({
     formData,
@@ -96,6 +97,30 @@ function BusinessInformationStep({
                 </div>
 
                 {fieldErrors.slug && <p className="onboarding-error">{fieldErrors.slug}</p>}
+            </div>
+
+            <div className="onboarding-field">
+                <label htmlFor="onb-businessType" className="onboarding-label">
+                    Loại hình kinh doanh <span className="required-mark">*</span>
+                </label>
+                <div className={`onboarding-input-box ${fieldErrors.businessType ? "is-error" : ""}`}>
+                    <select
+                        id="onb-businessType"
+                        className="onboarding-input"
+                        value={formData.businessType || "spa_salon"}
+                        onChange={onFieldChange("businessType")}
+                        disabled={isSubmitting}
+                    >
+                        {BUSINESS_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                                {opt.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                {fieldErrors.businessType && (
+                    <p className="onboarding-error">{fieldErrors.businessType}</p>
+                )}
             </div>
 
             <div className="onboarding-field">

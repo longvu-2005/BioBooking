@@ -1,30 +1,41 @@
 import { NavLink } from "react-router-dom";
 import {
+    FiBookOpen,
     FiCalendar,
     FiChevronLeft,
     FiChevronRight,
     FiClock,
     FiGrid,
+    FiLayers,
     FiLayout,
     FiLogOut,
     FiScissors,
     FiSettings,
     FiShoppingBag,
+    FiSliders,
     FiX
 } from "react-icons/fi";
 import BrandLogo from "../../components/BrandLogo";
+import { getModuleNavDefinitions } from "../../config/businessModules";
+import { useAuth } from "../../hooks/useAuth";
 
-const NAV_ITEMS = [
-    { to: "/dashboard", label: "Tổng quan", icon: FiGrid, end: true },
-    { to: "/dashboard/profile", label: "Quản lý cửa hàng", icon: FiShoppingBag },
-    { to: "/dashboard/services", label: "Dịch vụ", icon: FiScissors },
-    { to: "/dashboard/bookings", label: "Lịch hẹn", icon: FiCalendar },
-    { to: "/dashboard/availability", label: "Khung giờ hoạt động", icon: FiClock },
-    { to: "/dashboard/website", label: "Website Builder", icon: FiLayout },
-    { to: "/dashboard/settings", label: "Cài đặt", icon: FiSettings }
-];
+const ICON_MAP = {
+    grid: FiGrid,
+    shop: FiShoppingBag,
+    scissors: FiScissors,
+    calendar: FiCalendar,
+    clock: FiClock,
+    book: FiBookOpen,
+    layers: FiLayers,
+    layout: FiLayout,
+    settings: FiSettings,
+    sliders: FiSliders
+};
 
-function Sidebar({ isCollapsed, isMobileOpen, onToggleCollapse, onCloseMobile, onLogout }) {
+function Sidebar({ isCollapsed, isMobileOpen, onToggleCollapse, onCloseMobile, onLogout, profileOverride }) {
+    const { profile: authProfile } = useAuth();
+    const effectiveProfile = profileOverride !== undefined ? profileOverride : authProfile;
+    const navItems = getModuleNavDefinitions(effectiveProfile);
     return (
         <>
             {isMobileOpen && (
@@ -71,8 +82,8 @@ function Sidebar({ isCollapsed, isMobileOpen, onToggleCollapse, onCloseMobile, o
                 </div>
 
                 <nav className="dash-sidebar__nav">
-                    {NAV_ITEMS.map((item) => {
-                        const Icon = item.icon;
+                    {navItems.map((item) => {
+                        const Icon = ICON_MAP[item.iconKey] || FiGrid;
                         return (
                             <NavLink
                                 key={item.to}

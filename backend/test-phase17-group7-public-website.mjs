@@ -203,6 +203,9 @@ function createRequestRunner() {
             const q = sqlText.replace(/\s+/g, " ").trim();
             sqlLog.push(q);
 
+            if (q.includes("OBJECT_ID(N'dbo.MenuItems', N'U')")) {
+                return { recordset: [{ HasMenuItems: 0 }] };
+            }
             if (q.includes("FROM dbo.Accounts WHERE Id = @Id")) {
                 const acc = dbState.accounts.get(inputs.Id);
                 return { recordset: acc ? [acc] : [] };

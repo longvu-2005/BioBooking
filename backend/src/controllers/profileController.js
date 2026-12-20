@@ -1,4 +1,8 @@
 const profileService = require("../services/profileService");
+const {
+    DEFAULT_BUSINESS_TYPE,
+    validateBusinessTypeAndModules
+} = require("../config/businessModules");
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ALLOWED_THEME_COLORS = ["pink", "purple", "blue", "green", "orange"];
@@ -16,7 +20,7 @@ const validateOptionalLength = (value, maxLength, fieldName, label) => {
     return null;
 };
 
-const validateProfilePayload = (body) => {
+const validateProfilePayload = (body, { isCreate = false } = {}) => {
     const {
         shopName,
         slug,
@@ -26,7 +30,9 @@ const validateProfilePayload = (body) => {
         phone,
         zaloUrl,
         facebookUrl,
-        themeColor
+        themeColor,
+        businessType,
+        enabledModules
     } = body || {};
 
     if (!shopName || typeof shopName !== "string" || shopName.trim().length === 0) {
@@ -79,6 +85,22 @@ const validateProfilePayload = (body) => {
         };
     }
 
+    let resolvedBusinessType = businessType;
+    let resolvedEnabledModules = enabledModules;
+
+    if (isCreate || businessType !== undefined) {
+        const btCheck = validateBusinessTypeAndModules(
+            businessType,
+            enabledModules,
+            DEFAULT_BUSINESS_TYPE
+        );
+        if (!btCheck.valid) {
+            return { error: { field: btCheck.field, message: btCheck.message } };
+        }
+        resolvedBusinessType = btCheck.businessType;
+        resolvedEnabledModules = btCheck.enabledModules;
+    }
+
     return {
         data: {
             shopName,
@@ -89,14 +111,16 @@ const validateProfilePayload = (body) => {
             phone,
             zaloUrl,
             facebookUrl,
-            themeColor: normalizedTheme
+            themeColor: normalizedTheme,
+            businessType: resolvedBusinessType,
+            enabledModules: resolvedEnabledModules
         }
     };
 };
 
 const createProfile = async (req, res, next) => {
     try {
-        const validation = validateProfilePayload(req.body);
+        const validation = validateProfilePayload(req.body, { isCreate: true });
         if (validation.error) {
             return res.status(400).json({
                 success: false,
@@ -132,7 +156,7 @@ const getMyProfile = async (req, res, next) => {
 
 const updateMyProfile = async (req, res, next) => {
     try {
-        const validation = validateProfilePayload(req.body);
+        const validation = validateProfilePayload(req.body, { isCreate: false });
         if (validation.error) {
             return res.status(400).json({
                 success: false,
@@ -165,9 +189,41 @@ const checkSlug = async (req, res, next) => {
     }
 };
 
+const updateMyBusinessModules = async (req, res, next) => {
+    try {
+        const profile = await profileService.updateMyBusinessModules(
+            req.user.id,
+            req.user.role,
+            req.body || {}
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Cập nhật cấu hình loại hình và module thành công.",
+            data: { profile }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getBusinessTypes = async (_req, res, next) => {
+    try {
+        const data = profileService.getBusinessMetadata();
+        return res.status(200).json({
+            success: true,
+            data
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     createProfile,
     getMyProfile,
     updateMyProfile,
+    updateMyBusinessModules,
+    getBusinessTypes,
     checkSlug
 };

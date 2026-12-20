@@ -6,6 +6,13 @@ import {
     FiLoader
 } from "react-icons/fi";
 import { useAuth } from "../../hooks/useAuth";
+import {
+    BUSINESS_MODULES,
+    BUSINESS_TYPE_OPTIONS,
+    getBusinessTypeConfig,
+    normalizeBusinessType,
+    resolveProfileModules
+} from "../../config/businessModules";
 import { checkSlug, getMyProfile, updateMyProfile } from "../../services/profileService";
 import { SLUG_REGEX, toSlugSuggestion } from "../../utils/validators";
 import ProfilePreview from "../onboarding/components/ProfilePreview";
@@ -30,17 +37,22 @@ const isValidHttpUrl = (value) => {
     }
 };
 
-const mapProfileToForm = (profile) => ({
-    shopName: profile?.shopName || "",
-    slug: profile?.slug || "",
-    bio: profile?.bio || "",
-    address: profile?.address || "",
-    phone: profile?.phone || "",
-    zaloUrl: profile?.zaloUrl || "",
-    facebookUrl: profile?.facebookUrl || "",
-    avatarUrl: profile?.avatarUrl || "",
-    themeColor: profile?.themeColor || "pink"
-});
+const mapProfileToForm = (profile) => {
+    const businessType = normalizeBusinessType(profile?.businessType);
+    return {
+        shopName: profile?.shopName || "",
+        slug: profile?.slug || "",
+        businessType,
+        enabledModules: resolveProfileModules({ ...profile, businessType }),
+        bio: profile?.bio || "",
+        address: profile?.address || "",
+        phone: profile?.phone || "",
+        zaloUrl: profile?.zaloUrl || "",
+        facebookUrl: profile?.facebookUrl || "",
+        avatarUrl: profile?.avatarUrl || "",
+        themeColor: profile?.themeColor || "pink"
+    };
+};
 
 function ProfileManagementPage() {
     const navigate = useNavigate();
@@ -261,6 +273,8 @@ function ProfileManagementPage() {
             const payload = {
                 shopName: formData.shopName.trim(),
                 slug: normalizedSlug,
+                businessType: formData.businessType,
+                enabledModules: formData.enabledModules,
                 bio: formData.bio.trim(),
                 address: formData.address.trim(),
                 phone: formData.phone.trim(),
@@ -365,6 +379,83 @@ function ProfileManagementPage() {
                                 {/* Group 1: Business Information */}
                                 <section className="pm-section">
                                     <h2 className="pm-section__title">1. Business Information</h2>
+
+                                    <div className="pm-field">
+                                        <label htmlFor="pm-businessType" className="pm-label">
+                                            Loại hình kinh doanh <span className="pm-required">*</span>
+                                        </label>
+                                        <div className={`pm-input-box ${fieldErrors.businessType ? "is-error" : ""}`}>
+                                            <select
+                                                id="pm-businessType"
+                                                className="pm-input"
+                                                value={formData.businessType}
+                                                onChange={(e) => {
+                                                    const nextType = e.target.value;
+                                                    const cfg = getBusinessTypeConfig(nextType);
+                                                    setFormData((prev) => ({
+                                                        ...prev,
+                                                        businessType: cfg.key,
+                                                        enabledModules: [...cfg.defaultModules]
+                                                    }));
+                                                    setFieldErrors((prev) => ({
+                                                        ...prev,
+                                                        businessType: undefined,
+                                                        enabledModules: undefined
+                                                    }));
+                                                    setSuccessMessage("");
+                                                }}
+                                                disabled={isSaving}
+                                            >
+                                                {BUSINESS_TYPE_OPTIONS.map((opt) => (
+                                                    <option key={opt.key} value={opt.key}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <p className="pm-helper-text">
+                                            {getBusinessTypeConfig(formData.businessType).description}
+                                        </p>
+                                        {fieldErrors.businessType && (
+                                            <p className="pm-error">{fieldErrors.businessType}</p>
+                                        )}
+                                    </div>
+
+                                    <div className="pm-field">
+                                        <span className="pm-label">Module chức năng đang bật</span>
+                                        <div className="pm-module-list">
+                                            {getBusinessTypeConfig(formData.businessType).supportedModules.map((modKey) => {
+                                                const mod = BUSINESS_MODULES[modKey];
+                                                const checked = formData.enabledModules.includes(modKey);
+                                                return (
+                                                    <label key={modKey} className="pm-module-item">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            disabled={isSaving}
+                                                            onChange={(e) => {
+                                                                const isOn = e.target.checked;
+                                                                setFormData((prev) => ({
+                                                                    ...prev,
+                                                                    enabledModules: isOn
+                                                                        ? [...new Set([...prev.enabledModules, modKey])]
+                                                                        : prev.enabledModules.filter((k) => k !== modKey)
+                                                                }));
+                                                                setSuccessMessage("");
+                                                            }}
+                                                        />
+                                                        <span>
+                                                            <strong>{mod.label}</strong>
+                                                            {!mod.implemented && " (Sắp có)"}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                        {fieldErrors.enabledModules && (
+                                            <p className="pm-error">{fieldErrors.enabledModules}</p>
+                                        )}
+                                    </div>
 
                                     <div className="pm-field">
                                         <label htmlFor="pm-shopName" className="pm-label">

@@ -1,31 +1,200 @@
 const { sql, getPool } = require("../config/database");
+const {
+    DEFAULT_BUSINESS_TYPE,
+    VALID_MODULE_KEYS,
+    getSupportedModulesForBusinessType,
+    normalizeBusinessType,
+    validateBusinessTypeAndModules,
+    resolveEffectiveModules,
+    getBusinessCatalogMetadata
+} = require("../config/businessModules");
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-const createHttpError = (statusCode, message, field = null) => {
+const createHttpError = (statusCode, message, field = null, appCode = null) => {
     const error = new Error(message);
     error.statusCode = statusCode;
+    error.isOperational = true;
     if (field) {
         error.field = field;
+    }
+    if (appCode) {
+        error.appCode = appCode;
     }
     return error;
 };
 
-const formatProfileResponse = (profile) => ({
-    id: profile.Id,
-    accountId: profile.AccountId,
-    slug: profile.Slug,
-    shopName: profile.ShopName,
-    bio: profile.Bio ?? null,
-    avatarUrl: profile.AvatarUrl ?? null,
-    address: profile.Address ?? null,
-    phone: profile.Phone ?? null,
-    zaloUrl: profile.ZaloUrl ?? null,
-    facebookUrl: profile.FacebookUrl ?? null,
-    themeColor: profile.ThemeColor,
-    isPro: Boolean(profile.IsPro),
-    createdAt: profile.CreatedAt
-});
+const formatProfileResponse = (profile, moduleRows = null) => {
+    const businessType = normalizeBusinessType(profile.BusinessType);
+    return {
+        id: profile.Id,
+        accountId: profile.AccountId,
+        slug: profile.Slug,
+        shopName: profile.ShopName,
+        bio: profile.Bio ?? null,
+        avatarUrl: profile.AvatarUrl ?? null,
+        address: profile.Address ?? null,
+        phone: profile.Phone ?? null,
+        zaloUrl: profile.ZaloUrl ?? null,
+        facebookUrl: profile.FacebookUrl ?? null,
+        themeColor: profile.ThemeColor,
+        isPro: Boolean(profile.IsPro),
+        businessType,
+        enabledModules: resolveEffectiveModules(businessType, moduleRows),
+        createdAt: profile.CreatedAt
+    };
+};
+
+const getMultiBusinessSchemaCapabilities = async (runner) => {
+    const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+    const res = await req.query(`
+        SELECT
+            CASE WHEN COL_LENGTH(N'dbo.Profiles', N'BusinessType') IS NOT NULL THEN 1 ELSE 0 END AS HasBusinessType,
+            CASE WHEN OBJECT_ID(N'dbo.ProfileModules', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasProfileModules
+    `);
+    const row = res.recordset[0] || {};
+    return {
+        hasBusinessType: Boolean(row.HasBusinessType),
+        hasProfileModules: Boolean(row.HasProfileModules)
+    };
+};
+
+const fetchProfileModuleRows = async (runner, profileId, schema = null) => {
+    const resolvedSchema = schema || (await getMultiBusinessSchemaCapabilities(runner));
+    if (!resolvedSchema.hasProfileModules) {
+        return null;
+    }
+    const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+    const modRes = await req
+        .input("ProfileId", sql.UniqueIdentifier, profileId)
+        .query(`
+            SELECT ModuleKey, IsEnabled
+            FROM dbo.ProfileModules
+            WHERE ProfileId = @ProfileId
+        `);
+    return modRes.recordset || [];
+};
+
+const checkBusinessTypeTransitionAllowed = async (
+    runner,
+    profileId,
+    currentBusinessType,
+    nextBusinessType
+) => {
+    if (currentBusinessType === nextBusinessType) {
+        return;
+    }
+
+    const currentSupported = getSupportedModulesForBusinessType(currentBusinessType);
+    const nextSupported = getSupportedModulesForBusinessType(nextBusinessType);
+    const removedModules = currentSupported.filter((m) => !nextSupported.includes(m));
+
+    if (removedModules.includes("service_booking")) {
+        const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+        const res = await req
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT
+                    CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.Services WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END AS HasServices,
+                    CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.Bookings WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END AS HasBookings
+            `);
+        const row = res.recordset[0] || {};
+        if (row.HasServices || row.HasBookings) {
+            throw createHttpError(
+                409,
+                "Không thể chuyển đổi loại hình kinh doanh vì cửa hàng đã có dữ liệu Dịch vụ hoặc Lịch hẹn hiện hữu. Dữ liệu hiện tại được giữ nguyên.",
+                "businessType",
+                "BUSINESS_TYPE_TRANSITION_BLOCKED"
+            );
+        }
+    }
+
+    if (removedModules.includes("menu_catalog")) {
+        const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+        const tblRes = await req.query(`
+            SELECT
+                CASE WHEN OBJECT_ID(N'dbo.MenuCategories', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasMenuCategories,
+                CASE WHEN OBJECT_ID(N'dbo.MenuItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasMenuItems
+        `);
+        const tbl = tblRes.recordset[0] || {};
+        if (tbl.HasMenuCategories || tbl.HasMenuItems) {
+            const checkReq = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+            const parts = [];
+            if (tbl.HasMenuCategories) {
+                parts.push("CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.MenuCategories WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END");
+            }
+            if (tbl.HasMenuItems) {
+                parts.push("CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.MenuItems WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END");
+            }
+            const dataRes = await checkReq
+                .input("ProfileId", sql.UniqueIdentifier, profileId)
+                .query(`SELECT (${parts.join(" + ")}) AS TotalFlag`);
+            if (Number(dataRes.recordset[0]?.TotalFlag || 0) > 0) {
+                throw createHttpError(
+                    409,
+                    "Không thể chuyển đổi loại hình kinh doanh vì cửa hàng đã có dữ liệu Thực đơn hiện hữu. Dữ liệu hiện tại được giữ nguyên.",
+                    "businessType",
+                    "BUSINESS_TYPE_TRANSITION_BLOCKED"
+                );
+            }
+        }
+    }
+
+    if (removedModules.includes("table_reservation")) {
+        const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+        const tblRes = await req.query(`
+            SELECT
+                CASE WHEN OBJECT_ID(N'dbo.RestaurantTables', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasTables,
+                CASE WHEN OBJECT_ID(N'dbo.TableReservations', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasReservations
+        `);
+        const tbl = tblRes.recordset[0] || {};
+        if (tbl.HasTables || tbl.HasReservations) {
+            const checkReq = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+            const parts = [];
+            if (tbl.HasTables) {
+                parts.push("CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.RestaurantTables WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END");
+            }
+            if (tbl.HasReservations) {
+                parts.push("CASE WHEN EXISTS (SELECT TOP 1 1 FROM dbo.TableReservations WHERE ProfileId = @ProfileId) THEN 1 ELSE 0 END");
+            }
+            const dataRes = await checkReq
+                .input("ProfileId", sql.UniqueIdentifier, profileId)
+                .query(`SELECT (${parts.join(" + ")}) AS TotalFlag`);
+            if (Number(dataRes.recordset[0]?.TotalFlag || 0) > 0) {
+                throw createHttpError(
+                    409,
+                    "Không thể chuyển đổi loại hình kinh doanh vì cửa hàng đã có dữ liệu Bàn hoặc Đặt bàn hiện hữu. Dữ liệu hiện tại được giữ nguyên.",
+                    "businessType",
+                    "BUSINESS_TYPE_TRANSITION_BLOCKED"
+                );
+            }
+        }
+    }
+};
+
+const syncProfileModules = async (runner, profileId, enabledModules) => {
+    for (const moduleKey of VALID_MODULE_KEYS) {
+        const isEnabled = enabledModules.includes(moduleKey) ? 1 : 0;
+        const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+        await req
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .input("ModuleKey", sql.VarChar(50), moduleKey)
+            .input("IsEnabled", sql.Bit, isEnabled)
+            .query(`
+                UPDATE dbo.ProfileModules
+                SET IsEnabled = @IsEnabled,
+                    UpdatedAt = SYSUTCDATETIME()
+                WHERE ProfileId = @ProfileId AND ModuleKey = @ModuleKey;
+
+                IF @@ROWCOUNT = 0
+                BEGIN
+                    INSERT INTO dbo.ProfileModules (ProfileId, ModuleKey, IsEnabled)
+                    VALUES (@ProfileId, @ModuleKey, @IsEnabled);
+                END;
+            `);
+    }
+    return enabledModules.map((key) => ({ ModuleKey: key, IsEnabled: true }));
+};
 
 const normalizeOptionalString = (value) => {
     if (typeof value !== "string") {
@@ -44,7 +213,26 @@ const createProfile = async (accountId, userRole, payload) => {
     const trimmedShopName = payload.shopName.trim();
     const themeColor = normalizeOptionalString(payload.themeColor) || "pink";
 
+    const btCheck = validateBusinessTypeAndModules(
+        payload.businessType,
+        payload.enabledModules,
+        DEFAULT_BUSINESS_TYPE
+    );
+    if (!btCheck.valid) {
+        throw createHttpError(400, btCheck.message, btCheck.field);
+    }
+
     const pool = await getPool();
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
+
+    if ((!schema.hasBusinessType || !schema.hasProfileModules) && btCheck.businessType !== DEFAULT_BUSINESS_TYPE) {
+        throw createHttpError(
+            503,
+            "Cơ sở dữ liệu chưa chạy migration Phase 18 Group 1 cho loại hình đa ngành.",
+            "businessType",
+            "SERVICE_UNAVAILABLE"
+        );
+    }
 
     const existingAccountProfile = await pool
         .request()
@@ -64,9 +252,38 @@ const createProfile = async (accountId, userRole, payload) => {
         throw createHttpError(409, "Liên kết tùy chỉnh (slug) đã được sử dụng.", "slug");
     }
 
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
     try {
-        const insertResult = await pool
-            .request()
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        const insertCols = [
+            "AccountId", "Slug", "ShopName", "Bio", "AvatarUrl",
+            "Address", "Phone", "ZaloUrl", "FacebookUrl", "ThemeColor"
+        ];
+        const insertVals = [
+            "@AccountId", "@Slug", "@ShopName", "@Bio", "@AvatarUrl",
+            "@Address", "@Phone", "@ZaloUrl", "@FacebookUrl", "@ThemeColor"
+        ];
+        const outputCols = [
+            "INSERTED.Id", "INSERTED.AccountId", "INSERTED.Slug", "INSERTED.ShopName",
+            "INSERTED.Bio", "INSERTED.AvatarUrl", "INSERTED.Address", "INSERTED.Phone",
+            "INSERTED.ZaloUrl", "INSERTED.FacebookUrl", "INSERTED.ThemeColor",
+            "INSERTED.IsPro", "INSERTED.CreatedAt"
+        ];
+        if (schema.hasBusinessType) {
+            insertCols.push("BusinessType");
+            insertVals.push("@BusinessType");
+            outputCols.push("INSERTED.BusinessType");
+        }
+
+        const insertReq = getRequest()
             .input("AccountId", sql.UniqueIdentifier, accountId)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("ShopName", sql.NVarChar(200), trimmedShopName)
@@ -76,50 +293,37 @@ const createProfile = async (accountId, userRole, payload) => {
             .input("Phone", sql.VarChar(20), normalizeOptionalString(payload.phone))
             .input("ZaloUrl", sql.NVarChar(500), normalizeOptionalString(payload.zaloUrl))
             .input("FacebookUrl", sql.NVarChar(500), normalizeOptionalString(payload.facebookUrl))
-            .input("ThemeColor", sql.VarChar(30), themeColor)
-            .query(`
-                INSERT INTO dbo.Profiles (
-                    AccountId,
-                    Slug,
-                    ShopName,
-                    Bio,
-                    AvatarUrl,
-                    Address,
-                    Phone,
-                    ZaloUrl,
-                    FacebookUrl,
-                    ThemeColor
-                )
-                OUTPUT
-                    INSERTED.Id,
-                    INSERTED.AccountId,
-                    INSERTED.Slug,
-                    INSERTED.ShopName,
-                    INSERTED.Bio,
-                    INSERTED.AvatarUrl,
-                    INSERTED.Address,
-                    INSERTED.Phone,
-                    INSERTED.ZaloUrl,
-                    INSERTED.FacebookUrl,
-                    INSERTED.ThemeColor,
-                    INSERTED.IsPro,
-                    INSERTED.CreatedAt
-                VALUES (
-                    @AccountId,
-                    @Slug,
-                    @ShopName,
-                    @Bio,
-                    @AvatarUrl,
-                    @Address,
-                    @Phone,
-                    @ZaloUrl,
-                    @FacebookUrl,
-                    @ThemeColor
-                )
-            `);
+            .input("ThemeColor", sql.VarChar(30), themeColor);
 
-        return formatProfileResponse(insertResult.recordset[0]);
+        if (schema.hasBusinessType) {
+            insertReq.input("BusinessType", sql.VarChar(30), btCheck.businessType);
+        }
+
+        const insertResult = await insertReq.query(`
+            INSERT INTO dbo.Profiles (${insertCols.join(", ")})
+            OUTPUT ${outputCols.join(", ")}
+            VALUES (${insertVals.join(", ")})
+        `);
+
+        const createdProfile = insertResult.recordset[0];
+        const syncedRows = schema.hasProfileModules
+            ? await syncProfileModules(transaction || pool, createdProfile.Id, btCheck.enabledModules)
+            : null;
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        return formatProfileResponse(createdProfile, syncedRows);
     } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback error
+            }
+        }
         if (error.number === 2627 || error.number === 2601) {
             const detail = (error.message || "").toLowerCase();
             if (detail.includes("slug")) {
@@ -133,6 +337,7 @@ const createProfile = async (accountId, userRole, payload) => {
 
 const getMyProfile = async (accountId) => {
     const pool = await getPool();
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
 
     const result = await pool
         .request()
@@ -151,6 +356,7 @@ const getMyProfile = async (accountId) => {
                 FacebookUrl,
                 ThemeColor,
                 IsPro,
+                ${schema.hasBusinessType ? "BusinessType," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId
@@ -160,7 +366,9 @@ const getMyProfile = async (accountId) => {
         throw createHttpError(404, "Chưa có Profile cho tài khoản này.");
     }
 
-    return formatProfileResponse(result.recordset[0]);
+    const profileRow = result.recordset[0];
+    const moduleRows = await fetchProfileModuleRows(pool, profileRow.Id, schema);
+    return formatProfileResponse(profileRow, moduleRows);
 };
 
 const updateMyProfile = async (accountId, userRole, payload) => {
@@ -173,14 +381,52 @@ const updateMyProfile = async (accountId, userRole, payload) => {
     const themeColor = normalizeOptionalString(payload.themeColor) || "pink";
 
     const pool = await getPool();
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
 
     const existingAccountProfile = await pool
         .request()
         .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id FROM dbo.Profiles WHERE AccountId = @AccountId");
+        .query(`SELECT Id${schema.hasBusinessType ? ", BusinessType" : ""} FROM dbo.Profiles WHERE AccountId = @AccountId`);
 
     if (existingAccountProfile.recordset.length === 0) {
         throw createHttpError(404, "Chưa có Profile cho tài khoản này.");
+    }
+
+    const currentProfile = existingAccountProfile.recordset[0];
+    const currentBusinessType = normalizeBusinessType(currentProfile.BusinessType);
+    const shouldSyncModules =
+        payload.businessType !== undefined || payload.enabledModules !== undefined;
+
+    let nextBusinessType = currentBusinessType;
+    let nextEnabledModules = null;
+
+    if (shouldSyncModules) {
+        const btCheck = validateBusinessTypeAndModules(
+            payload.businessType,
+            payload.enabledModules,
+            currentBusinessType
+        );
+        if (!btCheck.valid) {
+            throw createHttpError(400, btCheck.message, btCheck.field);
+        }
+        nextBusinessType = btCheck.businessType;
+        nextEnabledModules = btCheck.enabledModules;
+
+        if ((!schema.hasBusinessType || !schema.hasProfileModules) && nextBusinessType !== currentBusinessType) {
+            throw createHttpError(
+                503,
+                "Cơ sở dữ liệu chưa chạy migration Phase 18 Group 1 cho loại hình đa ngành.",
+                "businessType",
+                "SERVICE_UNAVAILABLE"
+            );
+        }
+
+        await checkBusinessTypeTransitionAllowed(
+            pool,
+            currentProfile.Id,
+            currentBusinessType,
+            nextBusinessType
+        );
     }
 
     const existingSlug = await pool
@@ -193,9 +439,18 @@ const updateMyProfile = async (accountId, userRole, payload) => {
         throw createHttpError(409, "Liên kết tùy chỉnh (slug) đã được sử dụng.", "slug");
     }
 
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
     try {
-        const updateResult = await pool
-            .request()
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        const updateReq = getRequest()
             .input("AccountId", sql.UniqueIdentifier, accountId)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("ShopName", sql.NVarChar(200), trimmedShopName)
@@ -205,8 +460,13 @@ const updateMyProfile = async (accountId, userRole, payload) => {
             .input("Phone", sql.VarChar(20), normalizeOptionalString(payload.phone))
             .input("ZaloUrl", sql.NVarChar(500), normalizeOptionalString(payload.zaloUrl))
             .input("FacebookUrl", sql.NVarChar(500), normalizeOptionalString(payload.facebookUrl))
-            .input("ThemeColor", sql.VarChar(30), themeColor)
-            .query(`
+            .input("ThemeColor", sql.VarChar(30), themeColor);
+
+        if (schema.hasBusinessType) {
+            updateReq.input("BusinessType", sql.VarChar(30), nextBusinessType);
+        }
+
+        const updateResult = await updateReq.query(`
                 UPDATE dbo.Profiles
                 SET
                     Slug = @Slug,
@@ -218,6 +478,7 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     ZaloUrl = @ZaloUrl,
                     FacebookUrl = @FacebookUrl,
                     ThemeColor = @ThemeColor
+                    ${schema.hasBusinessType ? ", BusinessType = @BusinessType" : ""}
                 OUTPUT
                     INSERTED.Id,
                     INSERTED.AccountId,
@@ -231,18 +492,140 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     INSERTED.FacebookUrl,
                     INSERTED.ThemeColor,
                     INSERTED.IsPro,
+                    ${schema.hasBusinessType ? "INSERTED.BusinessType," : ""}
                     INSERTED.CreatedAt
                 WHERE AccountId = @AccountId
             `);
 
-        return formatProfileResponse(updateResult.recordset[0]);
+        const updatedRow = updateResult.recordset[0];
+        const moduleRows =
+            schema.hasProfileModules && shouldSyncModules
+                ? await syncProfileModules(transaction || pool, updatedRow.Id, nextEnabledModules)
+                : await fetchProfileModuleRows(transaction || pool, updatedRow.Id, schema);
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        return formatProfileResponse(updatedRow, moduleRows);
     } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback error
+            }
+        }
         if (error.number === 2627 || error.number === 2601) {
             throw createHttpError(409, "Liên kết tùy chỉnh (slug) đã được sử dụng.", "slug");
         }
         throw error;
     }
 };
+
+const updateMyBusinessModules = async (accountId, userRole, payload = {}) => {
+    if (userRole !== "owner") {
+        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được cấu hình module.");
+    }
+
+    const pool = await getPool();
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
+
+    if (!schema.hasBusinessType || !schema.hasProfileModules) {
+        throw createHttpError(
+            503,
+            "Cơ sở dữ liệu chưa chạy migration Phase 18 Group 1 cho cấu hình module.",
+            "businessType",
+            "SERVICE_UNAVAILABLE"
+        );
+    }
+
+    const existingRes = await pool
+        .request()
+        .input("AccountId", sql.UniqueIdentifier, accountId)
+        .query(`
+            SELECT
+                Id, AccountId, Slug, ShopName, Bio, AvatarUrl,
+                Address, Phone, ZaloUrl, FacebookUrl, ThemeColor,
+                IsPro, BusinessType, CreatedAt
+            FROM dbo.Profiles
+            WHERE AccountId = @AccountId
+        `);
+
+    if (existingRes.recordset.length === 0) {
+        throw createHttpError(404, "Chưa có Profile cho tài khoản này.");
+    }
+
+    const profileRow = existingRes.recordset[0];
+    const currentBusinessType = normalizeBusinessType(profileRow.BusinessType);
+    const btCheck = validateBusinessTypeAndModules(
+        payload.businessType,
+        payload.enabledModules,
+        currentBusinessType
+    );
+    if (!btCheck.valid) {
+        throw createHttpError(400, btCheck.message, btCheck.field);
+    }
+
+    await checkBusinessTypeTransitionAllowed(
+        pool,
+        profileRow.Id,
+        currentBusinessType,
+        btCheck.businessType
+    );
+
+    const useTransaction = typeof pool.transaction === "function";
+    const transaction = useTransaction ? pool.transaction() : null;
+    let txBegun = false;
+    const getRequest = () => (transaction ? transaction.request() : pool.request());
+
+    try {
+        if (transaction) {
+            await transaction.begin();
+            txBegun = true;
+        }
+
+        const updatedRes = await getRequest()
+            .input("AccountId", sql.UniqueIdentifier, accountId)
+            .input("BusinessType", sql.VarChar(30), btCheck.businessType)
+            .query(`
+                UPDATE dbo.Profiles
+                SET BusinessType = @BusinessType
+                OUTPUT
+                    INSERTED.Id, INSERTED.AccountId, INSERTED.Slug, INSERTED.ShopName,
+                    INSERTED.Bio, INSERTED.AvatarUrl, INSERTED.Address, INSERTED.Phone,
+                    INSERTED.ZaloUrl, INSERTED.FacebookUrl, INSERTED.ThemeColor,
+                    INSERTED.IsPro, INSERTED.BusinessType, INSERTED.CreatedAt
+                WHERE AccountId = @AccountId
+            `);
+
+        const updatedRow = updatedRes.recordset[0];
+        const syncedRows = await syncProfileModules(
+            transaction || pool,
+            updatedRow.Id,
+            btCheck.enabledModules
+        );
+
+        if (transaction && txBegun) {
+            await transaction.commit();
+            txBegun = false;
+        }
+
+        return formatProfileResponse(updatedRow, syncedRows);
+    } catch (error) {
+        if (transaction && txBegun) {
+            try {
+                await transaction.rollback();
+            } catch {
+                // Ignore rollback error
+            }
+        }
+        throw error;
+    }
+};
+
+const getBusinessMetadata = () => getBusinessCatalogMetadata();
 
 const checkSlugAvailability = async (rawSlug, excludeAccountId = null) => {
     const normalizedSlug = rawSlug.trim().toLowerCase();
@@ -275,5 +658,11 @@ module.exports = {
     createProfile,
     getMyProfile,
     updateMyProfile,
-    checkSlugAvailability
+    updateMyBusinessModules,
+    getBusinessMetadata,
+    checkSlugAvailability,
+    formatProfileResponse,
+    fetchProfileModuleRows,
+    getMultiBusinessSchemaCapabilities,
+    syncProfileModules
 };

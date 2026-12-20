@@ -5,6 +5,51 @@ const { instantiateTemplateDocument } = require("../website/templates/templateIn
 const { systemTemplateRegistry } = require("../website/templates/templateRegistry");
 const { validateDocumentAssetOwnership } = require("../website/assets/assetOwnershipValidator");
 const { buildAssetsMapForSite } = require("./websiteAssetService");
+const { normalizeBusinessType } = require("../config/businessModules");
+const { getMultiBusinessSchemaCapabilities } = require("./profileService");
+
+const FNB_ONLY_COMPONENT_TYPES = new Set(["MenuCatalog", "TableReservation"]);
+
+const collectDocumentComponentTypes = (doc) => {
+    const types = new Set();
+    const visit = (node) => {
+        if (!node || typeof node !== "object") return;
+        if (node.type) types.add(node.type);
+        if (Array.isArray(node.children)) {
+            for (const child of node.children) visit(child);
+        }
+    };
+    if (Array.isArray(doc?.sections)) {
+        for (const sec of doc.sections) visit(sec);
+    }
+    return types;
+};
+
+const assertDocumentBusinessTypeAllowed = async (runner, profileId, doc) => {
+    const types = collectDocumentComponentTypes(doc);
+    const usesFnbComponent = Array.from(types).some((t) => FNB_ONLY_COMPONENT_TYPES.has(t));
+    if (!usesFnbComponent) {
+        return;
+    }
+
+    const schema = await getMultiBusinessSchemaCapabilities(runner);
+    let businessType = "spa_salon";
+    if (schema.hasBusinessType) {
+        const req = typeof runner.request === "function" ? runner.request() : new sql.Request(runner);
+        const res = await req
+            .input("Id", sql.UniqueIdentifier, profileId)
+            .query("SELECT BusinessType FROM dbo.Profiles WHERE Id = @Id");
+        businessType = normalizeBusinessType(res.recordset[0]?.BusinessType);
+    }
+
+    if (!["restaurant", "cafe"].includes(businessType)) {
+        throw createHttpError(
+            400,
+            "Component Thực đơn / Đặt bàn chỉ được sử dụng cho loại hình Nhà hàng hoặc Café.",
+            "draftJson"
+        );
+    }
+};
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -277,6 +322,7 @@ const createPage = async (accountId, userRole, payload = {}) => {
         throw createHttpError(404, "Website Site chưa được khởi tạo.");
     }
 
+    await assertDocumentBusinessTypeAllowed(pool, profile.Id, documentToValidate);
     await validateDocumentAssetOwnership(pool, site.Id, documentToValidate);
 
     return insertWebsitePage(pool, site.Id, {
@@ -519,6 +565,7 @@ const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
             throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
         }
 
+        await assertDocumentBusinessTypeAllowed(transaction || pool, profile.Id, draftJson);
         await validateDocumentAssetOwnership(transaction || pool, site.Id, draftJson);
 
         const updateRes = await getRequest()
@@ -742,6 +789,7 @@ const publishPage = async (accountId, userRole, pageId, payload = {}) => {
             throw createHttpError(validation.statusCode, validation.errors[0], "draftJson");
         }
 
+        await assertDocumentBusinessTypeAllowed(transaction || pool, profile.Id, draftObj);
         await validateDocumentAssetOwnership(transaction || pool, site.Id, draftObj);
 
         const nextVerRes = await getRequest()

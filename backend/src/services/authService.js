@@ -35,6 +35,13 @@ const extractSessionVersion = (account) => {
     return version;
 };
 
+const {
+    formatProfileResponse,
+    fetchProfileModuleRows,
+    getMultiBusinessSchemaCapabilities,
+    syncProfileModules
+} = require("./profileService");
+
 const formatAccountResponse = (account) => ({
     id: account.Id,
     email: account.Email,
@@ -44,25 +51,10 @@ const formatAccountResponse = (account) => ({
     createdAt: account.CreatedAt
 });
 
-const formatProfileResponse = (profile) => ({
-    id: profile.Id,
-    accountId: profile.AccountId,
-    slug: profile.Slug,
-    shopName: profile.ShopName,
-    bio: profile.Bio ?? null,
-    avatarUrl: profile.AvatarUrl ?? null,
-    address: profile.Address ?? null,
-    phone: profile.Phone ?? null,
-    zaloUrl: profile.ZaloUrl ?? null,
-    facebookUrl: profile.FacebookUrl ?? null,
-    themeColor: profile.ThemeColor,
-    isPro: Boolean(profile.IsPro),
-    createdAt: profile.CreatedAt
-});
-
 const computeNeedsProfileSetup = (role, profile) => role === "owner" && !profile;
 
 const findProfileByAccountId = async (pool, accountId) => {
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
     const profileResult = await pool
         .request()
         .input("AccountId", sql.UniqueIdentifier, accountId)
@@ -80,14 +72,19 @@ const findProfileByAccountId = async (pool, accountId) => {
                 FacebookUrl,
                 ThemeColor,
                 IsPro,
+                ${schema.hasBusinessType ? "BusinessType," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId
         `);
 
-    return profileResult.recordset.length > 0
-        ? formatProfileResponse(profileResult.recordset[0])
-        : null;
+    if (profileResult.recordset.length === 0) {
+        return null;
+    }
+
+    const row = profileResult.recordset[0];
+    const moduleRows = await fetchProfileModuleRows(pool, row.Id, schema);
+    return formatProfileResponse(row, moduleRows);
 };
 
 const hashOtp = (normalizedEmail, otp) => {
@@ -208,6 +205,10 @@ const register = async ({ shopName, slug, email, password }) => {
             `);
 
         const createdProfile = profileInsertResult.recordset[0];
+        const schema = await getMultiBusinessSchemaCapabilities(transaction);
+        const syncedRows = schema.hasProfileModules
+            ? await syncProfileModules(transaction, createdProfile.Id, ["service_booking"])
+            : null;
 
         await transaction.commit();
         transactionStarted = false;
@@ -221,7 +222,7 @@ const register = async ({ shopName, slug, email, password }) => {
 
         return {
             user: formatAccountResponse(createdAccount),
-            profile: formatProfileResponse(createdProfile),
+            profile: formatProfileResponse(createdProfile, syncedRows),
             needsProfileSetup: false,
             token
         };

@@ -6,6 +6,10 @@ import RegisterPage from "../features/auth/RegisterPage";
 import AvailabilityPage from "../features/availability/AvailabilityPage";
 import BookingsPage from "../features/bookings/BookingsPage";
 import DashboardPage from "../features/dashboard/DashboardPage";
+import MenuManagementPage from "../features/menu/MenuManagementPage";
+import RestaurantSettingsPage from "../features/restaurant/RestaurantSettingsPage";
+import RestaurantTableManagementPage from "../features/restaurant/RestaurantTableManagementPage";
+import RestaurantReservationManagementPage from "../features/restaurant/RestaurantReservationManagementPage";
 import OnboardingPage from "../features/onboarding/OnboardingPage";
 import ProfileManagementPage from "../features/profile/ProfileManagementPage";
 import PublicBioPage from "../features/public/PublicBioPage";
@@ -17,6 +21,7 @@ import WebsiteBuilderPage from "../features/website/builder/WebsiteBuilderPage";
 import DashboardLayout from "../layouts/DashboardLayout";
 import NotFoundPage from "../pages/NotFoundPage";
 import ProtectedRoute from "./ProtectedRoute";
+import ModuleProtectedRoute from "./ModuleProtectedRoute";
 import PublicRoute from "./PublicRoute";
 
 function AppRoutes() {
@@ -77,6 +82,38 @@ function AppRoutes() {
                     <Route path="services" element={<ServicesPage />} />
                     <Route path="bookings" element={<BookingsPage />} />
                     <Route path="availability" element={<AvailabilityPage />} />
+                    <Route
+                        path="menu"
+                        element={
+                            <ModuleProtectedRoute requiredModule="menu_catalog">
+                                <MenuManagementPage />
+                            </ModuleProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="tables"
+                        element={
+                            <ModuleProtectedRoute requiredModule="table_reservation">
+                                <RestaurantTableManagementPage />
+                            </ModuleProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="restaurant/settings"
+                        element={
+                            <ModuleProtectedRoute requiredModule="table_reservation">
+                                <RestaurantSettingsPage />
+                            </ModuleProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="reservations"
+                        element={
+                            <ModuleProtectedRoute requiredModule="table_reservation">
+                                <RestaurantReservationManagementPage />
+                            </ModuleProtectedRoute>
+                        }
+                    />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="website" element={<WebsitePagesPage />} />
                     <Route path="website/pages" element={<WebsitePagesPage />} />

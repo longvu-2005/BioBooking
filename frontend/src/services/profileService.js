@@ -15,6 +15,16 @@ export const updateMyProfile = async (payload) => {
     return response.data;
 };
 
+export const getBusinessTypes = async () => {
+    const response = await api.get("/profiles/business-types");
+    return response.data;
+};
+
+export const updateMyBusinessModules = async (payload) => {
+    const response = await api.patch("/profiles/me/modules", payload);
+    return response.data;
+};
+
 export const checkSlug = async (slug, signal) => {
     const response = await api.get(`/profiles/check-slug/${encodeURIComponent(slug)}`, {
         signal

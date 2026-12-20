@@ -317,7 +317,32 @@ async function getPublicAssetFile(assetId, deps = {}) {
         `);
 
     const publishedDocs = publishedRes.recordset.map((r) => r.PublishedJson);
-    if (!isAssetReferencedInDocuments(assetId, publishedDocs)) {
+    let isAllowedPublic = isAssetReferencedInDocuments(assetId, publishedDocs);
+
+    if (!isAllowedPublic) {
+        const menuTblRes = await pool
+            .request()
+            .query("SELECT CASE WHEN OBJECT_ID(N'dbo.MenuItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasMenuItems");
+        if (menuTblRes.recordset[0]?.HasMenuItems) {
+            const menuRefRes = await pool
+                .request()
+                .input("AssetId", sql.UniqueIdentifier, assetId)
+                .input("SiteId", sql.UniqueIdentifier, assetRow.SiteId)
+                .query(`
+                    SELECT TOP 1 1 AS Found
+                    FROM dbo.MenuItems mi
+                    INNER JOIN dbo.WebsiteSites s ON s.ProfileId = mi.ProfileId
+                    LEFT JOIN dbo.MenuCategories c ON c.Id = mi.CategoryId AND c.ProfileId = mi.ProfileId
+                    WHERE s.Id = @SiteId
+                      AND mi.AssetId = @AssetId
+                      AND mi.AvailabilityStatus IN ('available', 'sold_out')
+                      AND (mi.CategoryId IS NULL OR c.IsActive = 1)
+                `);
+            isAllowedPublic = menuRefRes.recordset.length > 0;
+        }
+    }
+
+    if (!isAllowedPublic) {
         throw createHttpError(404, "Tài nguyên ảnh chưa được xuất bản.");
     }
 
@@ -397,6 +422,28 @@ async function deleteAsset(accountId, userRole, assetId, deps = {}) {
                 null,
                 "ASSET_IN_USE"
             );
+        }
+
+        const menuTblRes = await getRequest().query(
+            "SELECT CASE WHEN OBJECT_ID(N'dbo.MenuItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasMenuItems"
+        );
+        if (menuTblRes.recordset[0]?.HasMenuItems) {
+            const menuRefRes = await getRequest()
+                .input("AssetId", sql.UniqueIdentifier, assetId)
+                .input("ProfileId", sql.UniqueIdentifier, profile.Id)
+                .query(`
+                    SELECT TOP 1 1 AS Found
+                    FROM dbo.MenuItems ${transaction ? "WITH (HOLDLOCK)" : ""}
+                    WHERE ProfileId = @ProfileId AND AssetId = @AssetId
+                `);
+            if (menuRefRes.recordset.length > 0) {
+                throw createHttpError(
+                    409,
+                    "Ảnh đang được sử dụng trong Thực đơn và không thể xóa.",
+                    null,
+                    "ASSET_IN_USE"
+                );
+            }
         }
 
         // Check historical version snapshots for retention classification
@@ -510,5 +557,6 @@ module.exports = {
     getOwnerAssetFile,
     getPublicAssetFile,
     deleteAsset,
-    buildAssetsMapForSite
+    buildAssetsMapForSite,
+    buildOwnerAssetUrl
 };

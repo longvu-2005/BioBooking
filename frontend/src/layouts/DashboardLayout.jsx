@@ -11,6 +11,11 @@ const ROUTE_TITLES = {
     "/dashboard/services": "Dịch vụ",
     "/dashboard/bookings": "Lịch hẹn",
     "/dashboard/availability": "Khung giờ hoạt động",
+    "/dashboard/menu": "Thực đơn",
+    "/dashboard/tables": "Quản lý bàn",
+    "/dashboard/restaurant/settings": "Cài đặt nhà hàng",
+    "/dashboard/reservations": "Đặt bàn",
+    "/dashboard/website": "Website Builder",
     "/dashboard/settings": "Cài đặt"
 };
 

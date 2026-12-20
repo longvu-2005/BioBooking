@@ -36,6 +36,7 @@ function OnboardingPage() {
     const [formData, setFormData] = useState({
         shopName: "",
         slug: "",
+        businessType: "spa_salon",
         bio: "",
         address: "",
         phone: "",
@@ -222,6 +223,7 @@ function OnboardingPage() {
             const payload = {
                 shopName: formData.shopName.trim(),
                 slug: formData.slug.trim().toLowerCase(),
+                businessType: formData.businessType || "spa_salon",
                 bio: formData.bio.trim(),
                 address: formData.address.trim(),
                 phone: formData.phone.trim(),

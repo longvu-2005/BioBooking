@@ -262,6 +262,36 @@ const COMPONENT_REGISTRY = Object.freeze({
         allowedProps: {
             text: { type: "string", required: false, maxLength: 200 }
         }
+    },
+    MenuCatalog: {
+        type: "MenuCatalog",
+        version: 1,
+        label: "Thực đơn (F&B)",
+        category: "dynamic",
+        allowChildren: false,
+        allowedParents: ["section", "Columns", "Grid"],
+        supportedLayout: ["flex", "grid"],
+        responsiveProperties: ["paddingTop", "paddingBottom"],
+        applicableBusinessTypes: ["restaurant", "cafe"],
+        defaultProps: { title: "Thực đơn của quán" },
+        allowedProps: {
+            title: { type: "string", required: false, maxLength: 150 }
+        }
+    },
+    TableReservation: {
+        type: "TableReservation",
+        version: 1,
+        label: "Đặt bàn trực tuyến",
+        category: "dynamic",
+        allowChildren: false,
+        allowedParents: ["section"],
+        supportedLayout: ["flex"],
+        responsiveProperties: ["paddingTop", "paddingBottom"],
+        applicableBusinessTypes: ["restaurant", "cafe"],
+        defaultProps: { title: "Đặt bàn trực tuyến" },
+        allowedProps: {
+            title: { type: "string", required: false, maxLength: 150 }
+        }
     }
 });
 
