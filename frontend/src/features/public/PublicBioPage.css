@@ -2,14 +2,16 @@
     min-height: 100svh;
     background: linear-gradient(180deg, #faf7ff 0%, #f3eeff 100%);
     padding: 24px 16px 44px;
+    overflow-x: hidden;
 }
 
 .pub-container {
-    max-width: 560px;
+    max-width: 680px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
 }
 
 .pub-card {
@@ -366,5 +368,337 @@
 @media (max-width: 480px) {
     .pub-slots-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* Phase 21.3 Public Bio Enhancements */
+.pub-bt-badge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f172a;
+    font-size: 11.5px;
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.pub-contact-chip--cta {
+    background: var(--pub-soft);
+    border-color: var(--pub-accent);
+    color: var(--pub-text);
+    font-weight: 600;
+}
+
+.pub-address-line {
+    margin-top: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+    color: #475569;
+}
+
+.pub-hero-cta-wrap {
+    margin-top: 16px;
+}
+
+.pub-service-item__thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.pub-hours-row.is-today {
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pub-today-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 9999px;
+    background: var(--pub-soft);
+    color: var(--pub-text);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.pub-hours-off {
+    color: #dc2626;
+    font-weight: 600;
+}
+
+/* Menu Catalog */
+.pub-menu-tabs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+}
+
+.pub-menu-tab {
+    padding: 6px 12px;
+    border-radius: 9999px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.pub-menu-tab.is-active {
+    background: var(--pub-accent, #2563eb);
+    border-color: var(--pub-accent, #2563eb);
+    color: #ffffff;
+}
+
+.pub-menu-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.pub-menu-section__head {
+    margin-bottom: 10px;
+}
+
+.pub-menu-section__title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pub-menu-section__desc {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: #64748b;
+}
+
+.pub-menu-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+
+.pub-menu-item {
+    display: flex;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+}
+
+.pub-menu-item.is-sold-out {
+    opacity: 0.72;
+}
+
+.pub-menu-item__thumb {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #f1f5f9;
+}
+
+.pub-menu-item__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pub-menu-item__body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.pub-menu-item__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.pub-menu-item__name {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pub-menu-item__badges {
+    display: inline-flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.pub-menu-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 9999px;
+}
+
+.pub-menu-badge--featured {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.pub-menu-badge--soldout {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.pub-menu-item__desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: #64748b;
+    line-height: 1.4;
+}
+
+.pub-menu-item__price {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--pub-text, #0f172a);
+    margin-top: auto;
+}
+
+/* Loading Skeleton */
+@keyframes pub-shimmer {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+.pub-skeleton {
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: pub-shimmer 1.4s ease-in-out infinite;
+    border-radius: 10px;
+}
+
+.pub-skeleton--banner {
+    height: 108px;
+    border-radius: 0;
+}
+
+.pub-skeleton-body {
+    padding: 24px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.pub-skeleton--title {
+    width: 55%;
+    height: 22px;
+}
+
+.pub-skeleton--line {
+    width: 80%;
+    height: 14px;
+}
+
+.pub-skeleton--short {
+    width: 50%;
+}
+
+.pub-skeleton--block {
+    margin-top: 12px;
+    width: 100%;
+    height: 110px;
+}
+
+/* Responsive Tablet/Desktop Menu Grid & Accessibility Polish */
+@media (min-width: 640px) {
+    .pub-menu-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+}
+
+@media (max-width: 480px) {
+    .pub-page {
+        padding: 14px 12px 36px;
+    }
+
+    .pub-section-card {
+        padding: 16px;
+    }
+
+    .pub-profile-body {
+        padding: 44px 16px 20px;
+    }
+}
+
+.pub-contact-chip {
+    min-height: 36px;
+    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.pub-menu-tabs {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+}
+
+.pub-menu-tab {
+    min-height: 36px;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pub-slot-btn {
+    min-height: 42px;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pub-shop-name,
+.pub-bio,
+.pub-address-line,
+.pub-menu-item__name,
+.pub-menu-item__desc {
+    overflow-wrap: anywhere;
+}
+
+.pub-contact-chip:focus-visible,
+.pub-primary-btn:focus-visible,
+.pub-service-item:focus-visible,
+.pub-slot-btn:focus-visible,
+.pub-menu-tab:focus-visible,
+.pub-retry-btn:focus-visible,
+.pub-form input:focus-visible,
+.pub-form textarea:focus-visible,
+.pub-date-field input:focus-visible {
+    outline: 2px solid var(--pub-accent, #2563eb);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pub-skeleton {
+        animation: none;
+    }
+
+    .pub-contact-chip,
+    .pub-menu-tab,
+    .pub-slot-btn {
+        transition: none;
     }
 }

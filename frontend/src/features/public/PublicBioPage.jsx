@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
     FiAlertCircle,
     FiCalendar,
     FiCheckCircle,
     FiClock,
+    FiExternalLink,
     FiMapPin,
     FiMessageCircle,
+    FiNavigation,
     FiPhone
 } from "react-icons/fi";
+import {
+    getBusinessTypeConfig,
+    normalizeBusinessType,
+    resolveProfileModules
+} from "../../config/businessModules";
 import {
     createPublicBooking,
     getPublicBio,
@@ -18,6 +25,8 @@ import {
 } from "../../services/publicService";
 import { useViewportDevice } from "../website/renderer/useViewportDevice";
 import WebsiteRenderer from "../website/renderer/WebsiteRenderer";
+import PublicMenuCatalogBlock from "./PublicMenuCatalogBlock";
+import PublicTableReservationWidget from "./PublicTableReservationWidget";
 import "./PublicBioPage.css";
 
 const THEME_PALETTES = {
@@ -56,15 +65,21 @@ const getDayOfWeekFromDateStr = (dateStr) => {
 const formatCurrencyVND = (amount) =>
     new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Number(amount) || 0);
 
-function PublicBioPage() {
-    const { slug } = useParams();
+const buildGoogleMapsUrl = (address) => {
+    if (typeof address !== "string" || !address.trim()) return "";
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
+};
+
+function PublicBioPage({ initialOverrides = null }) {
+    const params = useParams();
+    const slug = initialOverrides?.slug ?? params.slug;
     const viewportDevice = useViewportDevice("desktop");
 
-    const [bioData, setBioData] = useState(null);
-    const [publishedSitePages, setPublishedSitePages] = useState([]);
-    const [publishedBioPage, setPublishedBioPage] = useState(null);
-    const [isLoading, setIsLoading] = useState(true);
-    const [loadError, setLoadError] = useState("");
+    const [bioData, setBioData] = useState(initialOverrides?.bioData ?? null);
+    const [publishedSitePages, setPublishedSitePages] = useState(initialOverrides?.publishedSitePages ?? []);
+    const [publishedBioPage, setPublishedBioPage] = useState(initialOverrides?.publishedBioPage ?? null);
+    const [isLoading, setIsLoading] = useState(initialOverrides?.isLoading ?? !initialOverrides?.bioData);
+    const [loadError, setLoadError] = useState(initialOverrides?.loadError ?? "");
     const [avatarError, setAvatarError] = useState(false);
 
     const [selectedService, setSelectedService] = useState(null);
@@ -83,42 +98,57 @@ function PublicBioPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [confirmedBooking, setConfirmedBooking] = useState(null);
 
+    const primaryActionRef = useRef(null);
+
     useEffect(() => {
+        if (initialOverrides?.skipFetch || !slug) return undefined;
         const controller = new AbortController();
 
         const load = async () => {
+            setIsLoading(true);
+            setLoadError("");
             try {
-                const res = await getPublicBio(slug, controller.signal);
-                const data = res?.data;
-                setBioData(data);
-                setLoadError("");
-                if (data?.profile?.shopName) {
-                    document.title = `${data.profile.shopName} - Đặt lịch trực tuyến | LongBio`;
+                const [bioOutcome, overviewOutcome] = await Promise.allSettled([
+                    getPublicBio(slug, controller.signal),
+                    getPublicWebsiteOverview(slug, controller.signal)
+                ]);
+
+                if (controller.signal.aborted) return;
+
+                if (bioOutcome.status === "rejected") {
+                    const err = bioOutcome.reason;
+                    if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
+                        return;
+                    }
+                    setLoadError(err?.response?.data?.message || "Không tìm thấy trang Bio này.");
+                    return;
                 }
 
-                try {
-                    const overviewRes = await getPublicWebsiteOverview(slug, controller.signal);
-                    const sitePages = overviewRes?.data?.pages || [];
+                const data = bioOutcome.value?.data;
+                setBioData(data);
+                if (data?.profile?.shopName && typeof document !== "undefined") {
+                    document.title = `${data.profile.shopName} | LongBio`;
+                }
+
+                if (overviewOutcome.status === "fulfilled") {
+                    const sitePages = overviewOutcome.value?.data?.pages || [];
                     setPublishedSitePages(sitePages);
                     const homeBio = sitePages.find((p) => p.pageType === "bio" || p.isHome);
                     if (homeBio?.slug) {
-                        const pageRes = await getPublicPublishedPage(slug, homeBio.slug, controller.signal);
-                        if (!controller.signal.aborted) {
-                            setPublishedBioPage(pageRes?.data || null);
+                        try {
+                            const pageRes = await getPublicPublishedPage(slug, homeBio.slug, controller.signal);
+                            if (!controller.signal.aborted) {
+                                setPublishedBioPage(pageRes?.data || null);
+                            }
+                        } catch {
+                            if (!controller.signal.aborted) {
+                                setPublishedBioPage(null);
+                            }
                         }
-                    } else if (!controller.signal.aborted) {
+                    } else {
                         setPublishedBioPage(null);
                     }
-                } catch {
-                    // Fallback gracefully to legacy Bio view when website overview is unavailable
                 }
-            } catch (error) {
-                if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
-                    return;
-                }
-                setLoadError(
-                    error.response?.data?.message || "Không tìm thấy trang Bio này."
-                );
             } finally {
                 if (!controller.signal.aborted) {
                     setIsLoading(false);
@@ -128,11 +158,11 @@ function PublicBioPage() {
 
         load();
         return () => controller.abort();
-    }, [slug]);
+    }, [slug, initialOverrides?.skipFetch]);
 
     useEffect(() => {
         const currentServiceId = selectedService?.id;
-        if (!currentServiceId || !bookingDate || !slug) {
+        if (!currentServiceId || !bookingDate || !slug || initialOverrides?.skipFetch) {
             slotsRequestIdRef.current += 1;
             return undefined;
         }
@@ -174,66 +204,50 @@ function PublicBioPage() {
                     setIsLoadingSlots(false);
                 }
             }
-        }, 50);
+        }, 120);
 
         return () => {
             window.clearTimeout(timerId);
             controller.abort();
         };
-    }, [slug, selectedService, bookingDate, slotsReloadNonce]);
+    }, [slug, selectedService?.id, bookingDate, slotsReloadNonce, initialOverrides?.skipFetch]);
 
     const handleSelectService = (svc) => {
-        slotsRequestIdRef.current += 1;
         setSelectedService(svc);
+        setSlotsInfo({ isDayOff: false, availableSlots: [] });
+        setSlotsError("");
         setSelectedSlot("");
         setSubmitError("");
-        setSlotsError("");
-        if (bookingDate) {
-            setIsLoadingSlots(true);
-        } else {
-            setSlotsInfo({ isDayOff: false, availableSlots: [] });
-            setIsLoadingSlots(false);
-        }
+        setConfirmedBooking(null);
     };
 
     const handleDateChange = (nextDate) => {
-        slotsRequestIdRef.current += 1;
         setBookingDate(nextDate);
+        setSlotsInfo({ isDayOff: false, availableSlots: [] });
+        setSlotsError("");
         setSelectedSlot("");
         setSubmitError("");
-        setSlotsError("");
-        if (!nextDate) {
-            setSlotsInfo({ isDayOff: false, availableSlots: [] });
-            setIsLoadingSlots(false);
-        } else if (selectedService) {
-            setIsLoadingSlots(true);
-        }
     };
 
     const handleBookingSubmit = async (e) => {
         e.preventDefault();
-        if (isSubmitting || isLoadingSlots || !selectedService) return;
+        if (isSubmitting || !selectedService) return;
 
-        setSubmitError("");
-        if (!bookingDate) {
-            setSubmitError("Vui lòng chọn ngày đặt lịch.");
-            return;
-        }
-        if (!selectedSlot || !slotsInfo.availableSlots.includes(selectedSlot)) {
-            setSelectedSlot("");
-            setSubmitError("Vui lòng chọn khung giờ đặt lịch hợp lệ.");
+        if (!selectedSlot) {
+            setSubmitError("Vui lòng chọn khung giờ hẹn.");
             return;
         }
         if (!customerName.trim()) {
             setSubmitError("Vui lòng nhập họ tên của bạn.");
             return;
         }
-        if (!/^[0-9+\-\s().]{8,20}$/.test(customerPhone.trim())) {
-            setSubmitError("Số điện thoại không hợp lệ (8–20 ký tự).");
+        if (!customerPhone.trim()) {
+            setSubmitError("Vui lòng nhập số điện thoại liên hệ.");
             return;
         }
 
         setIsSubmitting(true);
+        setSubmitError("");
         try {
             const res = await createPublicBooking(slug, {
                 serviceId: selectedService.id,
@@ -245,28 +259,45 @@ function PublicBioPage() {
             });
             setConfirmedBooking(res?.data?.booking || null);
         } catch (error) {
-            const status = error.response?.status;
-            const message = error.response?.data?.message;
-            if (status === 409) {
-                setSelectedSlot("");
-                setIsLoadingSlots(true);
-                setSlotsError("");
-                setSlotsReloadNonce((prev) => prev + 1);
-                setSubmitError(
-                    message || "Khung giờ này vừa có người đặt. Vui lòng chọn khung giờ khác."
-                );
-            } else {
-                setSubmitError(message || "Đặt lịch thất bại. Vui lòng thử lại.");
-            }
+            setSubmitError(
+                error.response?.data?.message || "Không thể đặt lịch lúc này. Vui lòng thử lại."
+            );
         } finally {
             setIsSubmitting(false);
         }
     };
 
+    const resolvedContext = useMemo(() => {
+        if (!bioData?.profile) {
+            return { businessType: "spa_salon", enabledModules: ["service_booking"] };
+        }
+        const rawBt = bioData.businessType ?? bioData.profile.businessType;
+        const businessType = normalizeBusinessType(rawBt);
+        const rawModules = bioData.enabledModules ?? bioData.profile.enabledModules;
+        const enabledModules = resolveProfileModules({
+            businessType,
+            enabledModules: Array.isArray(rawModules) ? rawModules : undefined
+        });
+        return { businessType, enabledModules };
+    }, [bioData]);
+
     if (isLoading) {
         return (
-            <div className="pub-page">
-                <div className="pub-card pub-center-msg">Đang tải trang đặt lịch...</div>
+            <div className="pub-page" aria-busy="true">
+                <main className="pub-container">
+                    <section className="pub-card pub-skeleton-card">
+                        <div className="pub-skeleton pub-skeleton--banner" />
+                        <div className="pub-skeleton-body">
+                            <div className="pub-skeleton pub-skeleton--title" />
+                            <div className="pub-skeleton pub-skeleton--line" />
+                            <div className="pub-skeleton pub-skeleton--line pub-skeleton--short" />
+                        </div>
+                    </section>
+                    <section className="pub-card pub-section-card">
+                        <div className="pub-skeleton pub-skeleton--title" />
+                        <div className="pub-skeleton pub-skeleton--block" />
+                    </section>
+                </main>
             </div>
         );
     }
@@ -274,16 +305,16 @@ function PublicBioPage() {
     if (loadError || !bioData?.profile) {
         return (
             <div className="pub-page">
-                <div className="pub-card pub-center-msg">
-                    <FiAlertCircle style={{ fontSize: "28px", color: "#dc2626" }} />
-                    <h2>Không tìm thấy cửa hàng</h2>
-                    <p>{loadError || "Liên kết không hợp lệ."}</p>
+                <div className="pub-card pub-center-msg" role="alert">
+                    <FiAlertCircle size={40} color="#dc2626" />
+                    <h2>Không tìm thấy trang</h2>
+                    <p>{loadError || "Liên kết không hợp lệ hoặc cửa hàng tạm ngưng hoạt động."}</p>
                 </div>
             </div>
         );
     }
 
-    const { profile, services, availabilities } = bioData;
+    const { profile, services = [], availabilities = [], menu = null, reservationOptions = null } = bioData;
 
     if (publishedBioPage?.page?.documentJson) {
         const landingPages = publishedSitePages.filter((p) => p.pageType === "landing");
@@ -310,6 +341,7 @@ function PublicBioPage() {
                         profile: publishedBioPage.profile || profile,
                         services: publishedBioPage.services || services || [],
                         availabilities: publishedBioPage.availabilities || availabilities || [],
+                        menu: menu || null,
                         assetsMap: publishedBioPage.assetsMap || {}
                     }}
                 />
@@ -317,10 +349,19 @@ function PublicBioPage() {
         );
     }
 
+    const { businessType, enabledModules } = resolvedContext;
+    const btConfig = getBusinessTypeConfig(businessType);
+    const hasServiceBooking = enabledModules.includes("service_booking");
+    const hasMenuCatalog = enabledModules.includes("menu_catalog");
+    const hasTableReservation = enabledModules.includes("table_reservation");
+
     const palette = THEME_PALETTES[profile.themeColor] || THEME_PALETTES.pink;
     const initial = profile.shopName.trim().charAt(0).toUpperCase();
     const showAvatar = Boolean(profile.avatarUrl) && !avatarError;
     const todayInVn = getTodayInHoChiMinh();
+    const todayDayOfWeek = getDayOfWeekFromDateStr(todayInVn);
+    const mapsUrl = buildGoogleMapsUrl(profile.address);
+
     const selectedDayOfWeek = getDayOfWeekFromDateStr(bookingDate);
     const selectedDayAvailability =
         selectedDayOfWeek !== null
@@ -329,11 +370,37 @@ function PublicBioPage() {
     const isAvailabilityUnconfigured =
         Boolean(bookingDate) && (availabilities.length === 0 || !selectedDayAvailability);
 
+    const primaryCtaLabel = hasServiceBooking
+        ? "Đặt lịch ngay"
+        : hasTableReservation
+            ? "Đặt bàn ngay"
+            : hasMenuCatalog
+                ? "Xem thực đơn"
+                : null;
+
+    const scrollToPrimaryAction = () => {
+        if (primaryActionRef.current && typeof primaryActionRef.current.scrollIntoView === "function") {
+            const prefersReduced =
+                typeof window !== "undefined" &&
+                typeof window.matchMedia === "function" &&
+                window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            primaryActionRef.current.scrollIntoView({
+                behavior: prefersReduced ? "auto" : "smooth",
+                block: "start"
+            });
+        }
+    };
+
     return (
-        <div className="pub-page" style={{ "--pub-accent": palette.accent, "--pub-soft": palette.soft, "--pub-text": palette.text }}>
+        <div
+            className="pub-page"
+            style={{ "--pub-accent": palette.accent, "--pub-soft": palette.soft, "--pub-text": palette.text }}
+        >
             <main className="pub-container">
+                {/* Brand Hero */}
                 <section className="pub-card pub-hero-card">
                     <div className="pub-banner" style={{ background: palette.grad }}>
+                        <span className="pub-bt-badge">{btConfig.label}</span>
                         <div className="pub-avatar">
                             {showAvatar ? (
                                 <img
@@ -353,216 +420,283 @@ function PublicBioPage() {
                         {profile.bio && <p className="pub-bio">{profile.bio}</p>}
 
                         <div className="pub-contact-row">
-                            {profile.address && (
-                                <span className="pub-contact-chip">
-                                    <FiMapPin /> {profile.address}
-                                </span>
-                            )}
                             {profile.phone && (
-                                <a className="pub-contact-chip" href={`tel:${profile.phone}`}>
-                                    <FiPhone /> {profile.phone}
+                                <a className="pub-contact-chip pub-contact-chip--cta" href={`tel:${profile.phone}`}>
+                                    <FiPhone /> Gọi {profile.phone}
                                 </a>
                             )}
                             {profile.zaloUrl && (
                                 <a className="pub-contact-chip" href={profile.zaloUrl} target="_blank" rel="noreferrer">
-                                    <FiMessageCircle /> Zalo
+                                    <FiMessageCircle /> Zalo <FiExternalLink size={11} />
                                 </a>
                             )}
                             {profile.facebookUrl && (
                                 <a className="pub-contact-chip" href={profile.facebookUrl} target="_blank" rel="noreferrer">
-                                    Facebook
+                                    Facebook <FiExternalLink size={11} />
+                                </a>
+                            )}
+                            {mapsUrl && (
+                                <a className="pub-contact-chip" href={mapsUrl} target="_blank" rel="noreferrer">
+                                    <FiNavigation /> Chỉ đường
                                 </a>
                             )}
                         </div>
+
+                        {profile.address && (
+                            <div className="pub-address-line">
+                                <FiMapPin />
+                                <span>{profile.address}</span>
+                            </div>
+                        )}
+
+                        {primaryCtaLabel && (
+                            <div className="pub-hero-cta-wrap">
+                                <button type="button" className="pub-primary-btn" onClick={scrollToPrimaryAction}>
+                                    {primaryCtaLabel}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </section>
 
-                {confirmedBooking ? (
-                    <section className="pub-card pub-confirm-card">
-                        <FiCheckCircle className="pub-confirm-icon" />
-                        <h2>Đặt lịch thành công!</h2>
-                        <p>Yêu cầu đặt lịch của bạn đang ở trạng thái <strong>Chờ xác nhận</strong>.</p>
-                        <div className="pub-confirm-box">
-                            <div><strong>Dịch vụ:</strong> {confirmedBooking.serviceName}</div>
-                            <div><strong>Ngày &amp; Giờ:</strong> {confirmedBooking.bookingDate} · {confirmedBooking.startTime}</div>
-                            <div><strong>Giá:</strong> {formatCurrencyVND(confirmedBooking.totalPrice)}</div>
-                            <div><strong>Khách hàng:</strong> {confirmedBooking.customerName} ({confirmedBooking.customerPhone})</div>
-                        </div>
-                        <button
-                            type="button"
-                            className="pub-primary-btn"
-                            onClick={() => {
-                                setConfirmedBooking(null);
-                                setSelectedSlot("");
-                                setCustomerNote("");
-                            }}
-                        >
-                            Đặt thêm lịch khác
-                        </button>
-                    </section>
-                ) : (
-                    <>
-                        {/* Services List */}
-                        <section className="pub-card pub-section-card">
-                            <h2 className="pub-section-title">1. Chọn dịch vụ</h2>
-                            {services.length === 0 ? (
-                                <p className="pub-muted">Cửa hàng chưa cập nhật dịch vụ.</p>
-                            ) : (
-                                <div className="pub-services-list">
-                                    {services.map((svc) => {
-                                        const isSelected = selectedService?.id === svc.id;
-                                        return (
-                                            <button
-                                                key={svc.id}
-                                                type="button"
-                                                className={`pub-service-item ${isSelected ? "is-selected" : ""}`}
-                                                onClick={() => handleSelectService(svc)}
-                                            >
-                                                <div className="pub-service-item__info">
-                                                    <div className="pub-service-item__name">{svc.name}</div>
-                                                    {svc.description && (
-                                                        <div className="pub-service-item__desc">{svc.description}</div>
-                                                    )}
-                                                    <div className="pub-service-item__meta">
-                                                        <span><FiClock /> {svc.durationMinutes} phút</span>
-                                                    </div>
-                                                </div>
-                                                <div className="pub-service-item__price">
-                                                    {formatCurrencyVND(svc.price)}
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
+                <div ref={primaryActionRef}>
+                    {/* Module: service_booking (Spa / Salon) */}
+                    {hasServiceBooking && (
+                        confirmedBooking ? (
+                            <section className="pub-card pub-confirm-card">
+                                <FiCheckCircle className="pub-confirm-icon" />
+                                <h2>Đặt lịch thành công!</h2>
+                                <p>Yêu cầu đặt lịch của bạn đang ở trạng thái <strong>Chờ xác nhận</strong>.</p>
+                                <div className="pub-confirm-box">
+                                    <div><strong>Dịch vụ:</strong> {confirmedBooking.serviceName}</div>
+                                    <div><strong>Ngày &amp; Giờ:</strong> {confirmedBooking.bookingDate} · {confirmedBooking.startTime}</div>
+                                    <div><strong>Giá:</strong> {formatCurrencyVND(confirmedBooking.totalPrice)}</div>
+                                    <div><strong>Khách hàng:</strong> {confirmedBooking.customerName} ({confirmedBooking.customerPhone})</div>
                                 </div>
-                            )}
-                        </section>
-
-                        {/* Booking Form */}
-                        {selectedService && (
-                            <section className="pub-card pub-section-card">
-                                <h2 className="pub-section-title">2. Chọn ngày &amp; khung giờ</h2>
-
-                                <div className="pub-date-field">
-                                    <label htmlFor="pub-date">
-                                        <FiCalendar /> Ngày hẹn
-                                    </label>
-                                    <input
-                                        id="pub-date"
-                                        type="date"
-                                        min={todayInVn}
-                                        value={bookingDate}
-                                        onChange={(e) => handleDateChange(e.target.value)}
-                                    />
-                                </div>
-
-                                <div className="pub-slots-wrap">
-                                    {isLoadingSlots ? (
-                                        <p className="pub-muted">Đang kiểm tra khung giờ trống...</p>
-                                    ) : slotsError ? (
-                                        <div className="pub-slots-error" role="alert">
-                                            <div className="pub-slots-error__msg">
-                                                <FiAlertCircle />
-                                                <span>{slotsError}</span>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="pub-retry-btn"
-                                                onClick={() => {
-                                                    setIsLoadingSlots(true);
-                                                    setSlotsError("");
-                                                    setSlotsReloadNonce((prev) => prev + 1);
-                                                }}
-                                            >
-                                                Thử lại
-                                            </button>
-                                        </div>
-                                    ) : !bookingDate ? (
-                                        <p className="pub-muted">Vui lòng chọn ngày hẹn.</p>
-                                    ) : isAvailabilityUnconfigured ? (
-                                        <p className="pub-muted">Cửa hàng chưa cấu hình khung giờ hoạt động cho ngày này.</p>
-                                    ) : slotsInfo.isDayOff ? (
-                                        <p className="pub-muted">Cửa hàng nghỉ vào ngày này.</p>
-                                    ) : slotsInfo.availableSlots.length === 0 ? (
-                                        <p className="pub-muted">Không còn khung giờ trống cho ngày đã chọn.</p>
+                                <button
+                                    type="button"
+                                    className="pub-primary-btn"
+                                    onClick={() => {
+                                        setConfirmedBooking(null);
+                                        setSelectedSlot("");
+                                        setCustomerNote("");
+                                    }}
+                                >
+                                    Đặt thêm lịch khác
+                                </button>
+                            </section>
+                        ) : (
+                            <>
+                                <section className="pub-card pub-section-card">
+                                    <h2 className="pub-section-title">Dịch vụ &amp; Đặt lịch</h2>
+                                    {services.length === 0 ? (
+                                        <p className="pub-muted">Cửa hàng chưa cập nhật dịch vụ.</p>
                                     ) : (
-                                        <div className="pub-slots-grid">
-                                            {slotsInfo.availableSlots.map((slot) => (
-                                                <button
-                                                    key={slot}
-                                                    type="button"
-                                                    className={`pub-slot-btn ${selectedSlot === slot ? "is-selected" : ""}`}
-                                                    onClick={() => {
-                                                        setSelectedSlot(slot);
-                                                        setSubmitError("");
-                                                    }}
-                                                >
-                                                    {slot}
-                                                </button>
-                                            ))}
+                                        <div className="pub-services-list">
+                                            {services.map((svc) => {
+                                                const isSelected = selectedService?.id === svc.id;
+                                                return (
+                                                    <button
+                                                        key={svc.id}
+                                                        type="button"
+                                                        className={`pub-service-item ${isSelected ? "is-selected" : ""}`}
+                                                        onClick={() => handleSelectService(svc)}
+                                                    >
+                                                        {svc.imageUrl && (
+                                                            <img
+                                                                src={svc.imageUrl}
+                                                                alt={svc.name}
+                                                                className="pub-service-item__thumb"
+                                                                loading="lazy"
+                                                            />
+                                                        )}
+                                                        <div className="pub-service-item__info">
+                                                            <div className="pub-service-item__name">{svc.name}</div>
+                                                            {svc.description && (
+                                                                <div className="pub-service-item__desc">{svc.description}</div>
+                                                            )}
+                                                            <div className="pub-service-item__meta">
+                                                                <span><FiClock /> {svc.durationMinutes} phút</span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="pub-service-item__price">
+                                                            {formatCurrencyVND(svc.price)}
+                                                        </div>
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     )}
-                                </div>
+                                </section>
 
-                                <form className="pub-form" onSubmit={handleBookingSubmit} noValidate>
-                                    <h3 className="pub-sub-title">3. Thông tin khách hàng</h3>
+                                {selectedService && (
+                                    <section className="pub-card pub-section-card" style={{ marginTop: "16px" }}>
+                                        <h2 className="pub-section-title">Chọn ngày &amp; khung giờ</h2>
 
-                                    {submitError && (
-                                        <div className="pub-alert-err" role="alert">
-                                            <FiAlertCircle />
-                                            <span>{submitError}</span>
+                                        <div className="pub-date-field">
+                                            <label htmlFor="pub-date">
+                                                <FiCalendar /> Ngày hẹn
+                                            </label>
+                                            <input
+                                                id="pub-date"
+                                                type="date"
+                                                min={todayInVn}
+                                                value={bookingDate}
+                                                onChange={(e) => handleDateChange(e.target.value)}
+                                            />
                                         </div>
-                                    )}
 
-                                    <input
-                                        type="text"
-                                        placeholder="Họ và tên *"
-                                        value={customerName}
-                                        onChange={(e) => setCustomerName(e.target.value)}
-                                        disabled={isSubmitting}
-                                    />
-                                    <input
-                                        type="tel"
-                                        placeholder="Số điện thoại *"
-                                        value={customerPhone}
-                                        onChange={(e) => setCustomerPhone(e.target.value)}
-                                        disabled={isSubmitting}
-                                    />
-                                    <textarea
-                                        rows={2}
-                                        placeholder="Ghi chú cho tiệm (không bắt buộc)"
-                                        value={customerNote}
-                                        onChange={(e) => setCustomerNote(e.target.value)}
-                                        disabled={isSubmitting}
-                                    />
+                                        <div className="pub-slots-wrap">
+                                            {isLoadingSlots ? (
+                                                <p className="pub-muted">Đang kiểm tra khung giờ trống...</p>
+                                            ) : slotsError ? (
+                                                <div className="pub-slots-error" role="alert">
+                                                    <div className="pub-slots-error__msg">
+                                                        <FiAlertCircle />
+                                                        <span>{slotsError}</span>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="pub-retry-btn"
+                                                        onClick={() => {
+                                                            setIsLoadingSlots(true);
+                                                            setSlotsError("");
+                                                            setSlotsReloadNonce((prev) => prev + 1);
+                                                        }}
+                                                    >
+                                                        Thử lại
+                                                    </button>
+                                                </div>
+                                            ) : !bookingDate ? (
+                                                <p className="pub-muted">Vui lòng chọn ngày hẹn.</p>
+                                            ) : isAvailabilityUnconfigured ? (
+                                                <p className="pub-muted">Cửa hàng chưa cấu hình khung giờ hoạt động cho ngày này.</p>
+                                            ) : slotsInfo.isDayOff ? (
+                                                <p className="pub-muted">Cửa hàng nghỉ vào ngày này.</p>
+                                            ) : slotsInfo.availableSlots.length === 0 ? (
+                                                <p className="pub-muted">Không còn khung giờ trống cho ngày đã chọn.</p>
+                                            ) : (
+                                                <div className="pub-slots-grid">
+                                                    {slotsInfo.availableSlots.map((slot) => (
+                                                        <button
+                                                            key={slot}
+                                                            type="button"
+                                                            className={`pub-slot-btn ${selectedSlot === slot ? "is-selected" : ""}`}
+                                                            onClick={() => {
+                                                                setSelectedSlot(slot);
+                                                                setSubmitError("");
+                                                            }}
+                                                        >
+                                                            {slot}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
 
-                                    <button type="submit" className="pub-primary-btn" disabled={isSubmitting || isLoadingSlots}>
-                                        {isSubmitting ? "Đang gửi yêu cầu..." : "Xác nhận đặt lịch"}
-                                    </button>
-                                </form>
-                            </section>
-                        )}
+                                        <form className="pub-form" onSubmit={handleBookingSubmit} noValidate>
+                                            <h3 className="pub-sub-title">Thông tin khách hàng</h3>
 
-                        {/* Weekly Hours */}
-                        {availabilities.length > 0 && (
-                            <section className="pub-card pub-section-card">
-                                <h2 className="pub-section-title">Giờ hoạt động</h2>
-                                <div className="pub-hours-list">
-                                    {[1, 2, 3, 4, 5, 6, 0].map((d) => {
-                                        const item = availabilities.find((a) => a.dayOfWeek === d);
-                                        if (!item) return null;
-                                        return (
-                                            <div key={d} className="pub-hours-row">
-                                                <span>{DAY_NAMES[d]}</span>
-                                                <span>
-                                                    {item.isDayOff ? "Nghỉ" : `${item.startTime} – ${item.endTime}`}
-                                                </span>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </section>
-                        )}
-                    </>
+                                            {submitError && (
+                                                <div className="pub-alert-err" role="alert">
+                                                    <FiAlertCircle />
+                                                    <span>{submitError}</span>
+                                                </div>
+                                            )}
+
+                                            <input
+                                                type="text"
+                                                placeholder="Họ và tên *"
+                                                value={customerName}
+                                                onChange={(e) => setCustomerName(e.target.value)}
+                                                disabled={isSubmitting}
+                                            />
+                                            <input
+                                                type="tel"
+                                                placeholder="Số điện thoại *"
+                                                value={customerPhone}
+                                                onChange={(e) => setCustomerPhone(e.target.value)}
+                                                disabled={isSubmitting}
+                                            />
+                                            <textarea
+                                                rows={2}
+                                                placeholder="Ghi chú cho tiệm (không bắt buộc)"
+                                                value={customerNote}
+                                                onChange={(e) => setCustomerNote(e.target.value)}
+                                                disabled={isSubmitting}
+                                            />
+
+                                            <button type="submit" className="pub-primary-btn" disabled={isSubmitting || isLoadingSlots}>
+                                                {isSubmitting ? "Đang gửi yêu cầu..." : "Xác nhận đặt lịch"}
+                                            </button>
+                                        </form>
+                                    </section>
+                                )}
+                            </>
+                        )
+                    )}
+
+                    {/* Module: menu_catalog (Restaurant / Cafe) */}
+                    {hasMenuCatalog && (
+                        <section className="pub-card pub-section-card" style={{ marginTop: hasServiceBooking ? "16px" : "0" }}>
+                            <PublicMenuCatalogBlock
+                                slug={profile.slug}
+                                title="Thực đơn"
+                                initialOverrides={{
+                                    skipFetch: true,
+                                    menuData: menu || { categories: [], items: [] }
+                                }}
+                            />
+                        </section>
+                    )}
+
+                    {/* Module: table_reservation (Restaurant / Cafe) */}
+                    {hasTableReservation && (
+                        <section className="pub-card pub-section-card" style={{ marginTop: "16px" }}>
+                            <PublicTableReservationWidget
+                                slug={profile.slug}
+                                title="Đặt bàn trực tuyến"
+                                initialOverrides={
+                                    initialOverrides?.skipFetch
+                                        ? {
+                                            skipFetch: true,
+                                            options: {
+                                                profile,
+                                                settings: reservationOptions?.settings,
+                                                areas: reservationOptions?.areas || [],
+                                                availabilities
+                                            }
+                                        }
+                                        : null
+                                }
+                            />
+                        </section>
+                    )}
+                </div>
+
+                {/* Weekly Hours */}
+                {availabilities.length > 0 && (
+                    <section className="pub-card pub-section-card">
+                        <h2 className="pub-section-title">Giờ hoạt động</h2>
+                        <div className="pub-hours-list">
+                            {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+                                const item = availabilities.find((a) => Number(a.dayOfWeek) === d);
+                                if (!item) return null;
+                                const isToday = todayDayOfWeek === d;
+                                return (
+                                    <div key={d} className={`pub-hours-row ${isToday ? "is-today" : ""}`}>
+                                        <span>
+                                            {DAY_NAMES[d]}
+                                            {isToday && <span className="pub-today-tag">Hôm nay</span>}
+                                        </span>
+                                        <span className={item.isDayOff ? "pub-hours-off" : ""}>
+                                            {item.isDayOff ? "Nghỉ" : `${item.startTime} – ${item.endTime}`}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
                 )}
 
                 <footer className="pub-footer">Powered by LongBio</footer>

@@ -7,9 +7,12 @@ const {
     fetchProfileModuleRows
 } = require("./profileService");
 
-const createHttpError = (statusCode, message) => {
+const createHttpError = (statusCode, message, field = null, appCode = null) => {
     const error = new Error(message);
     error.statusCode = statusCode;
+    error.isOperational = true;
+    if (field) error.field = field;
+    if (appCode) error.appCode = appCode;
     return error;
 };
 
@@ -44,20 +47,153 @@ const findActiveProfileBySlug = async (pool, rawSlug) => {
     return result.recordset[0];
 };
 
+const resolvePublicBusinessContext = async (pool, profileRow) => {
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
+    let businessType = normalizeBusinessType(profileRow.BusinessType);
+    if (schema.hasBusinessType && profileRow.BusinessType === undefined) {
+        const btRes = await pool
+            .request()
+            .input("Id", sql.UniqueIdentifier, profileRow.Id)
+            .query("SELECT BusinessType FROM dbo.Profiles WHERE Id = @Id");
+        businessType = normalizeBusinessType(btRes.recordset[0]?.BusinessType);
+    }
+
+    const moduleRows = await fetchProfileModuleRows(pool, profileRow.Id, schema);
+    const enabledModules = resolveEffectiveModules(businessType, moduleRows);
+
+    return { businessType, enabledModules, schema };
+};
+
+const loadPublicMenuData = async (pool, profileId) => {
+    try {
+        const [categoriesRes, itemsRes] = await Promise.all([
+            pool
+                .request()
+                .input("ProfileId", sql.UniqueIdentifier, profileId)
+                .query(`
+                    SELECT Id, Name, Description, SortOrder
+                    FROM dbo.MenuCategories
+                    WHERE ProfileId = @ProfileId AND IsActive = 1
+                    ORDER BY SortOrder ASC, CreatedAt ASC
+                `),
+            pool
+                .request()
+                .input("ProfileId", sql.UniqueIdentifier, profileId)
+                .query(`
+                    SELECT
+                        mi.Id, mi.CategoryId, mi.Name, mi.Description, mi.Price,
+                        mi.AssetId, mi.AvailabilityStatus, mi.IsFeatured, mi.SortOrder
+                    FROM dbo.MenuItems mi
+                    LEFT JOIN dbo.MenuCategories c ON c.Id = mi.CategoryId AND c.ProfileId = mi.ProfileId
+                    LEFT JOIN dbo.WebsiteAssets a ON a.Id = mi.AssetId AND a.IsDeleted = 0
+                    LEFT JOIN dbo.WebsiteSites s ON s.Id = a.SiteId AND s.ProfileId = mi.ProfileId
+                    WHERE mi.ProfileId = @ProfileId
+                      AND mi.AvailabilityStatus IN ('available', 'sold_out')
+                      AND (mi.CategoryId IS NULL OR c.IsActive = 1)
+                    ORDER BY mi.SortOrder ASC, mi.CreatedAt ASC
+                `)
+        ]);
+
+        return {
+            categories: categoriesRes.recordset.map((c) => ({
+                id: String(c.Id).toLowerCase(),
+                name: c.Name,
+                description: c.Description ?? null,
+                sortOrder: Number(c.SortOrder || 0)
+            })),
+            items: itemsRes.recordset.map((item) => {
+                const assetId = item.AssetId ? String(item.AssetId).toLowerCase() : null;
+                return {
+                    id: String(item.Id).toLowerCase(),
+                    categoryId: item.CategoryId ? String(item.CategoryId).toLowerCase() : null,
+                    name: item.Name,
+                    description: item.Description ?? null,
+                    price: Number(item.Price),
+                    assetId,
+                    imageUrl: assetId ? `/api/public/assets/${assetId}` : null,
+                    availabilityStatus: item.AvailabilityStatus,
+                    isFeatured: Boolean(item.IsFeatured),
+                    sortOrder: Number(item.SortOrder || 0)
+                };
+            })
+        };
+    } catch (error) {
+        if (error?.number === 208) {
+            return { categories: [], items: [] };
+        }
+        throw error;
+    }
+};
+
+const loadPublicReservationOptionsData = async (pool, profileId) => {
+    let settings = {
+        approvalMode: "MANUAL_APPROVAL",
+        defaultDiningMinutes: 90,
+        allowTableCombine: false,
+        maxPartySize: 20
+    };
+    let areas = [];
+
+    try {
+        const setRes = await pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT ApprovalMode, DefaultDiningMinutes, AllowTableCombine, MaxPartySize
+                FROM dbo.RestaurantSettings
+                WHERE ProfileId = @ProfileId
+            `);
+        if (setRes.recordset.length > 0) {
+            const row = setRes.recordset[0];
+            settings = {
+                approvalMode: row.ApprovalMode || "MANUAL_APPROVAL",
+                defaultDiningMinutes: Number(row.DefaultDiningMinutes || 90),
+                allowTableCombine: Boolean(row.AllowTableCombine),
+                maxPartySize: Number(row.MaxPartySize || 20)
+            };
+        }
+    } catch (error) {
+        if (error?.number !== 208) throw error;
+    }
+
+    try {
+        const tblRes = await pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT DISTINCT AreaName
+                FROM dbo.RestaurantTables
+                WHERE ProfileId = @ProfileId AND Status = 'active' AND AreaName IS NOT NULL
+            `);
+        areas = tblRes.recordset.map((r) => r.AreaName).filter(Boolean);
+    } catch (error) {
+        if (error?.number !== 208) throw error;
+    }
+
+    return { settings, areas };
+};
+
 const getPublicBioBySlug = async (rawSlug) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
+    const { businessType, enabledModules } = await resolvePublicBusinessContext(pool, p);
 
-    const [servicesRes, availRes] = await Promise.all([
-        pool
-            .request()
-            .input("ProfileId", sql.UniqueIdentifier, p.Id)
-            .query(`
-                SELECT Id, Name, Description, Price, DurationMinutes, ImageUrl
-                FROM dbo.Services
-                WHERE ProfileId = @ProfileId AND IsActive = 1
-                ORDER BY CreatedAt ASC
-            `),
+    const hasServiceBooking = enabledModules.includes("service_booking");
+    const hasMenuCatalog = enabledModules.includes("menu_catalog");
+    const hasTableReservation = enabledModules.includes("table_reservation");
+
+    const [servicesRes, availRes, menuData, reservationOptions] = await Promise.all([
+        hasServiceBooking
+            ? pool
+                .request()
+                .input("ProfileId", sql.UniqueIdentifier, p.Id)
+                .query(`
+                    SELECT Id, Name, Description, Price, DurationMinutes, ImageUrl
+                    FROM dbo.Services
+                    WHERE ProfileId = @ProfileId AND IsActive = 1
+                    ORDER BY CreatedAt ASC
+                `)
+            : Promise.resolve({ recordset: [] }),
         pool
             .request()
             .input("ProfileId", sql.UniqueIdentifier, p.Id)
@@ -66,22 +202,15 @@ const getPublicBioBySlug = async (rawSlug) => {
                 FROM dbo.Availabilities
                 WHERE ProfileId = @ProfileId
                 ORDER BY DayOfWeek ASC
-            `)
+            `),
+        hasMenuCatalog ? loadPublicMenuData(pool, p.Id) : Promise.resolve(null),
+        hasTableReservation ? loadPublicReservationOptionsData(pool, p.Id) : Promise.resolve(null)
     ]);
 
     return {
-        profile: {
-            slug: p.Slug,
-            shopName: p.ShopName,
-            bio: p.Bio ?? null,
-            avatarUrl: p.AvatarUrl ?? null,
-            address: p.Address ?? null,
-            phone: p.Phone ?? null,
-            zaloUrl: p.ZaloUrl ?? null,
-            facebookUrl: p.FacebookUrl ?? null,
-            themeColor: p.ThemeColor,
-            isPro: Boolean(p.IsPro)
-        },
+        profile: formatPublicProfile(p, businessType, enabledModules),
+        businessType,
+        enabledModules,
         services: servicesRes.recordset.map((s) => ({
             id: s.Id,
             name: s.Name,
@@ -96,23 +225,43 @@ const getPublicBioBySlug = async (rawSlug) => {
             endTime: formatTimeOnly(a.EndTime),
             slotInterval: Number(a.SlotInterval),
             isDayOff: Boolean(a.IsDayOff)
-        }))
+        })),
+        menu: menuData,
+        reservationOptions
     };
 };
 
 const getPublicSlotsBySlug = async (rawSlug, serviceId, date) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
+    const { enabledModules } = await resolvePublicBusinessContext(pool, p);
+    if (!enabledModules.includes("service_booking")) {
+        throw createHttpError(
+            403,
+            "Cửa hàng chưa kích hoạt chức năng đặt lịch dịch vụ.",
+            null,
+            "MODULE_DISABLED"
+        );
+    }
     return bookingService.getAvailableSlots(p.Id, serviceId, date);
 };
 
 const createPublicBookingBySlug = async (rawSlug, payload) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
+    const { enabledModules } = await resolvePublicBusinessContext(pool, p);
+    if (!enabledModules.includes("service_booking")) {
+        throw createHttpError(
+            403,
+            "Cửa hàng chưa kích hoạt chức năng đặt lịch dịch vụ.",
+            null,
+            "MODULE_DISABLED"
+        );
+    }
     return bookingService.createBookingForProfile(p.Id, payload);
 };
 
-const formatPublicProfile = (p) => ({
+const formatPublicProfile = (p, businessType = undefined, enabledModules = undefined) => ({
     slug: p.Slug,
     shopName: p.ShopName,
     bio: p.Bio ?? null,
@@ -122,7 +271,9 @@ const formatPublicProfile = (p) => ({
     zaloUrl: p.ZaloUrl ?? null,
     facebookUrl: p.FacebookUrl ?? null,
     themeColor: p.ThemeColor,
-    isPro: Boolean(p.IsPro)
+    isPro: Boolean(p.IsPro),
+    ...(businessType !== undefined ? { businessType } : {}),
+    ...(enabledModules !== undefined ? { enabledModules } : {})
 });
 
 const getPublicWebsiteOverviewBySlug = async (rawSlug) => {
@@ -284,75 +435,17 @@ const getPublicPublishedPageBySlug = async (rawSlug, rawPageSlug) => {
 const getPublicMenuBySlug = async (rawSlug) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
-
-    const schema = await getMultiBusinessSchemaCapabilities(pool);
-    let businessType = "spa_salon";
-    if (schema.hasBusinessType) {
-        const btRes = await pool
-            .request()
-            .input("Id", sql.UniqueIdentifier, p.Id)
-            .query("SELECT BusinessType FROM dbo.Profiles WHERE Id = @Id");
-        businessType = normalizeBusinessType(btRes.recordset[0]?.BusinessType);
-    }
-
-    const moduleRows = await fetchProfileModuleRows(pool, p.Id, schema);
-    const enabledModules = resolveEffectiveModules(businessType, moduleRows);
+    const { businessType, enabledModules } = await resolvePublicBusinessContext(pool, p);
 
     if (!enabledModules.includes("menu_catalog")) {
         throw createHttpError(404, "Cửa hàng chưa kích hoạt thực đơn công khai.");
     }
 
-    const [categoriesRes, itemsRes] = await Promise.all([
-        pool
-            .request()
-            .input("ProfileId", sql.UniqueIdentifier, p.Id)
-            .query(`
-                SELECT Id, Name, Description, SortOrder
-                FROM dbo.MenuCategories
-                WHERE ProfileId = @ProfileId AND IsActive = 1
-                ORDER BY SortOrder ASC, CreatedAt ASC
-            `),
-        pool
-            .request()
-            .input("ProfileId", sql.UniqueIdentifier, p.Id)
-            .query(`
-                SELECT
-                    mi.Id, mi.CategoryId, mi.Name, mi.Description, mi.Price,
-                    mi.AssetId, mi.AvailabilityStatus, mi.IsFeatured, mi.SortOrder
-                FROM dbo.MenuItems mi
-                LEFT JOIN dbo.MenuCategories c ON c.Id = mi.CategoryId AND c.ProfileId = mi.ProfileId
-                LEFT JOIN dbo.WebsiteAssets a ON a.Id = mi.AssetId AND a.IsDeleted = 0
-                LEFT JOIN dbo.WebsiteSites s ON s.Id = a.SiteId AND s.ProfileId = mi.ProfileId
-                WHERE mi.ProfileId = @ProfileId
-                  AND mi.AvailabilityStatus IN ('available', 'sold_out')
-                  AND (mi.CategoryId IS NULL OR c.IsActive = 1)
-                ORDER BY mi.SortOrder ASC, mi.CreatedAt ASC
-            `)
-    ]);
+    const menuData = await loadPublicMenuData(pool, p.Id);
 
     return {
-        profile: formatPublicProfile(p),
-        categories: categoriesRes.recordset.map((c) => ({
-            id: String(c.Id).toLowerCase(),
-            name: c.Name,
-            description: c.Description ?? null,
-            sortOrder: Number(c.SortOrder || 0)
-        })),
-        items: itemsRes.recordset.map((item) => {
-            const assetId = item.AssetId ? String(item.AssetId).toLowerCase() : null;
-            return {
-                id: String(item.Id).toLowerCase(),
-                categoryId: item.CategoryId ? String(item.CategoryId).toLowerCase() : null,
-                name: item.Name,
-                description: item.Description ?? null,
-                price: Number(item.Price),
-                assetId,
-                imageUrl: assetId ? `/api/public/assets/${assetId}` : null,
-                availabilityStatus: item.AvailabilityStatus,
-                isFeatured: Boolean(item.IsFeatured),
-                sortOrder: Number(item.SortOrder || 0)
-            };
-        })
+        profile: formatPublicProfile(p, businessType, enabledModules),
+        ...menuData
     };
 };
 

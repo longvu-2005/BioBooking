@@ -172,3 +172,21 @@
 - **Group 20.5 – Multi-Store Integration & Regression:** COMPLETED (`docs/PHASE_20_GROUP_5_COMPLETION_REPORT.md`).
   - Hardened `availabilityService.js` transaction helper compatibility and added `backend/test-phase20-group5-integration.mjs` (full live SQL Server `BioBookingDB` CRUD isolation across Services, Availabilities, Bookings, Dashboard, WebsiteSites, WebsitePages, Save Draft, and Publish) plus expanded `phase20-group4-multi-store.test.mjs` to 8/8 PASS.
   - Executed full Phase 17–20 regression: 19/19 test suites PASS, all `backend/src/**/*.js` syntax checks PASS, `oxlint` 0 warnings/0 errors, `vite build` PASS, and `git diff --check` PASS (live Browser E2E and live Gemini API key remain outside offline/key-less scope).
+
+---
+
+### Phase 21 – Public Bio Experience & Multi-Business Parity (COMPLETED)
+- **Group 21.1 – Public Bio Experience Audit & Gap Analysis:** COMPLETED (`docs/PHASE_21_GROUP_1_PUBLIC_BIO_AUDIT.md`).
+  - Audited `publicRoutes.js`, `publicController.js`, `publicService.js`, `PublicBioPage.jsx`, `PublicWebsitePage.jsx`, `PublicMenuCatalogBlock.jsx`, `PublicTableReservationWidget.jsx`, and `WebsiteRenderer` integration.
+  - Identified key gaps: `GET /api/public/:slug` lacks `businessType`/`enabledModules`, Legacy `PublicBioPage` fallback is hardcoded for `spa_salon` (missing Menu & Table Reservation for `restaurant`/`cafe` without a published Builder page), `PublicMenuCatalogBlock` ignores `categories`/`description`/`isFeatured`, and `address` lacks Google Maps direction link.
+- **Group 21.2 – Public Bio API & Business Context:** COMPLETED (`docs/PHASE_21_GROUP_2_PUBLIC_API_COMPLETION_REPORT.md`).
+  - Updated `GET /api/public/:slug` and `GET /api/public/:slug/menu` in `backend/src/services/publicService.js` to return `businessType`, `enabledModules`, module-aware `services`, `menu` (`categories` + `items`), and `reservationOptions` (`settings` + `areas`) with SQL-208 un-migrated DB safety and 100% backward compatibility.
+  - Enforced `service_booking` module guard (`403 MODULE_DISABLED`) on `GET /api/public/:slug/slots` and `POST /api/public/:slug/bookings`.
+  - Verified `backend/test-phase21-group2-public-api.mjs` (12 scenarios + Live SQL `BioBookingDB`), Public/Menu/Reservation regression, syntax check, and `git diff --check` PASS.
+- **Group 21.3 – Public Bio UX, Contact Actions & Performance (Public Bio Frontend Experience):** COMPLETED (`docs/PHASE_21_GROUP_3_PUBLIC_BIO_FRONTEND_REPORT.md`).
+  - Upgraded `PublicMenuCatalogBlock.jsx` with category filter tabs, category grouping, descriptions, `Nổi bật` (`isFeatured`) & `Tạm hết` (`sold_out`) badges, and broken-image fallback.
+  - Upgraded `PublicBioPage.jsx` & `PublicBioPage.css` to render BusinessType-aware & Module-aware views (`spa_salon`, `restaurant`, `cafe`), parallel `Promise.allSettled` loading, loading skeleton, Google Maps directions link, weekly hours with today highlight, and full preservation of Website Builder `PublishedJson`.
+  - Verified `phase21-group3-public-bio.test.mjs` (7/7 PASS), `phase17-group7`, `phase18-group2`, `phase18-group4` Frontend suites, `oxlint` (0 warnings/0 errors), `vite build`, and `git diff --check` PASS.
+- **Group 21.4 – Public Bio Visual Polish & Real Browser Verification:** COMPLETED (`docs/PHASE_21_GROUP_4_PUBLIC_BIO_BROWSER_VERIFICATION_REPORT.md`).
+  - Applied responsive 2-column tablet/desktop menu grid (`>= 640px`), `overflow-x: hidden` / `overflow-wrap: anywhere`, mobile touch targets, `:focus-visible` keyboard outlines, skeleton shimmer, and `prefers-reduced-motion` support in `PublicBioPage.css` and `PublicBioPage.jsx`.
+  - Executed Real Browser Verification on dedicated Chrome QA (`127.0.0.1:9222`) against `http://localhost:5173/public/ho-vu` (`spa_salon` live DB record): Brand Hero, Avatar, Service selection, Booking form, Weekly Hours, Keyboard `Tab`, `1440x900` & `375x812` screenshots, and 0 JS console errors PASS (`restaurant`/`cafe` live DB records not present locally, covered by `phase21-group3-public-bio.test.mjs` 7/7 PASS).
