@@ -52,9 +52,11 @@ BEGIN TRY
           AND parent_object_id = OBJECT_ID(N'dbo.Profiles')
     )
     BEGIN
-        ALTER TABLE dbo.Profiles
-            ADD CONSTRAINT CK_Profiles_BusinessType
-                CHECK (BusinessType IN ('spa_salon', 'restaurant', 'cafe'));
+        EXEC sp_executesql N'
+            ALTER TABLE dbo.Profiles
+                ADD CONSTRAINT CK_Profiles_BusinessType
+                    CHECK (BusinessType IN (''spa_salon'', ''restaurant'', ''cafe''));
+        ';
     END;
 
     -- 2. Create dbo.ProfileModules
