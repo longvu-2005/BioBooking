@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
     FiAlertCircle,
     FiCheckCircle,
     FiExternalLink,
+    FiImage,
     FiLoader,
-    FiPlus
+    FiPlus,
+    FiTrash2
 } from "react-icons/fi";
 import { useAuth } from "../../hooks/useAuth";
 import {
@@ -15,13 +17,17 @@ import {
     normalizeBusinessType,
     resolveProfileModules
 } from "../../config/businessModules";
+import { listGalleryItems, resolveMediaUrl } from "../../services/galleryService";
 import { checkSlug, getProfileById, updateProfileById } from "../../services/profileService";
 import { SLUG_REGEX, toSlugSuggestion } from "../../utils/validators";
 import ProfilePreview from "../onboarding/components/ProfilePreview";
+import AssetLibraryModal from "../website/builder/AssetLibraryModal";
 import CreateStoreModal from "./CreateStoreModal";
 import "./ProfileManagement.css";
 
 const PHONE_REGEX = /^[0-9+\-\s().]{7,20}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PUBLIC_ASSET_URL_REGEX = /^\/api\/public\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const THEME_OPTIONS = [
     { value: "pink", label: "Pink", swatch: "#ec4899" },
@@ -40,6 +46,11 @@ const isValidHttpUrl = (value) => {
     }
 };
 
+const isValidProfileImageUrl = (value) => {
+    if (!value) return true;
+    return PUBLIC_ASSET_URL_REGEX.test(value) || isValidHttpUrl(value);
+};
+
 const mapProfileToForm = (profile) => {
     const businessType = normalizeBusinessType(profile?.businessType);
     return {
@@ -50,9 +61,14 @@ const mapProfileToForm = (profile) => {
         bio: profile?.bio || "",
         address: profile?.address || "",
         phone: profile?.phone || "",
+        publicEmail: profile?.publicEmail || "",
         zaloUrl: profile?.zaloUrl || "",
         facebookUrl: profile?.facebookUrl || "",
+        instagramUrl: profile?.instagramUrl || "",
+        tiktokUrl: profile?.tiktokUrl || "",
+        websiteUrl: profile?.websiteUrl || "",
         avatarUrl: profile?.avatarUrl || "",
+        coverImageUrl: profile?.coverImageUrl || "",
         themeColor: profile?.themeColor || "pink"
     };
 };
@@ -78,27 +94,46 @@ function ProfileManagementPage() {
     const [generalError, setGeneralError] = useState("");
     const [successMessage, setSuccessMessage] = useState("");
     const [isSaving, setIsSaving] = useState(false);
+    const [assetPickerTarget, setAssetPickerTarget] = useState(null); // "avatar" | "cover" | null
+    const [localAssetPreviews, setLocalAssetPreviews] = useState({});
+    const [galleryItems, setGalleryItems] = useState([]);
+    const fetchSeqRef = useRef(0);
 
     useEffect(() => {
         let isMounted = true;
+        const seq = ++fetchSeqRef.current;
 
         const fetchProfile = async () => {
             if (!activeProfileId) {
-                if (isMounted) setIsLoadingProfile(false);
+                if (isMounted) {
+                    setGalleryItems([]);
+                    setIsLoadingProfile(false);
+                }
                 return;
             }
             setIsLoadingProfile(true);
+            setFieldErrors({});
+            setGeneralError("");
+            setSuccessMessage("");
+            setLocalAssetPreviews({});
             try {
-                const res = await getProfileById(activeProfileId);
+                const [res, galRes] = await Promise.all([
+                    getProfileById(activeProfileId),
+                    listGalleryItems().catch(() => ({ items: [] }))
+                ]);
+                if (!isMounted || seq !== fetchSeqRef.current) {
+                    return;
+                }
                 const freshProfile = res?.data?.profile;
-                if (isMounted && freshProfile) {
+                if (freshProfile) {
                     const mapped = mapProfileToForm(freshProfile);
                     setInitialForm(mapped);
                     setFormData(mapped);
                     setAuthSession({ profile: freshProfile });
                 }
+                setGalleryItems(Array.isArray(galRes?.items) ? galRes.items : []);
             } catch (error) {
-                if (!isMounted) {
+                if (!isMounted || seq !== fetchSeqRef.current) {
                     return;
                 }
                 if (error.response?.status === 404) {
@@ -215,9 +250,14 @@ function ProfileManagementPage() {
         const errors = {};
         const trimmedShop = formData.shopName.trim();
         const phone = formData.phone.trim();
+        const publicEmail = formData.publicEmail.trim();
         const zalo = formData.zaloUrl.trim();
         const facebook = formData.facebookUrl.trim();
+        const instagram = formData.instagramUrl.trim();
+        const tiktok = formData.tiktokUrl.trim();
+        const website = formData.websiteUrl.trim();
         const avatar = formData.avatarUrl.trim();
+        const cover = formData.coverImageUrl.trim();
 
         if (!trimmedShop) {
             errors.shopName = "Tên tiệm là bắt buộc.";
@@ -247,6 +287,10 @@ function ProfileManagementPage() {
             errors.phone = "Số điện thoại không hợp lệ (7–20 ký tự số).";
         }
 
+        if (publicEmail && (!EMAIL_REGEX.test(publicEmail) || publicEmail.length > 255)) {
+            errors.publicEmail = "Email công khai không hợp lệ.";
+        }
+
         if (zalo && (!isValidHttpUrl(zalo) || zalo.length > 500)) {
             errors.zaloUrl = "Zalo URL phải bắt đầu bằng http:// hoặc https://.";
         }
@@ -255,8 +299,24 @@ function ProfileManagementPage() {
             errors.facebookUrl = "Facebook URL phải bắt đầu bằng http:// hoặc https://.";
         }
 
-        if (avatar && (!isValidHttpUrl(avatar) || avatar.length > 500)) {
-            errors.avatarUrl = "Avatar URL phải bắt đầu bằng http:// hoặc https://.";
+        if (instagram && (!isValidHttpUrl(instagram) || instagram.length > 500)) {
+            errors.instagramUrl = "Instagram URL phải bắt đầu bằng http:// hoặc https://.";
+        }
+
+        if (tiktok && (!isValidHttpUrl(tiktok) || tiktok.length > 500)) {
+            errors.tiktokUrl = "TikTok URL phải bắt đầu bằng http:// hoặc https://.";
+        }
+
+        if (website && (!isValidHttpUrl(website) || website.length > 500)) {
+            errors.websiteUrl = "Website URL phải bắt đầu bằng http:// hoặc https://.";
+        }
+
+        if (avatar && (!isValidProfileImageUrl(avatar) || avatar.length > 500)) {
+            errors.avatarUrl = "Avatar URL không hợp lệ.";
+        }
+
+        if (cover && (!isValidProfileImageUrl(cover) || cover.length > 500)) {
+            errors.coverImageUrl = "Cover Image URL không hợp lệ.";
         }
 
         return errors;
@@ -294,9 +354,14 @@ function ProfileManagementPage() {
                 bio: formData.bio.trim(),
                 address: formData.address.trim(),
                 phone: formData.phone.trim(),
+                publicEmail: formData.publicEmail.trim(),
                 zaloUrl: formData.zaloUrl.trim(),
                 facebookUrl: formData.facebookUrl.trim(),
+                instagramUrl: formData.instagramUrl.trim(),
+                tiktokUrl: formData.tiktokUrl.trim(),
+                websiteUrl: formData.websiteUrl.trim(),
                 avatarUrl: formData.avatarUrl.trim(),
+                coverImageUrl: formData.coverImageUrl.trim(),
                 themeColor: formData.themeColor
             };
 
@@ -619,32 +684,20 @@ function ProfileManagementPage() {
 
                                 {/* Group 2: Contact Information */}
                                 <section className="pm-section">
-                                    <h2 className="pm-section__title">2. Contact Information</h2>
+                                    <h2 className="pm-section__title">2. Thông tin liên hệ</h2>
 
                                     <div className="pm-two-cols">
                                         <div className="pm-field">
-                                            <label htmlFor="pm-address" className="pm-label">Address</label>
-                                            <div className={`pm-input-box ${fieldErrors.address ? "is-error" : ""}`}>
-                                                <input
-                                                    id="pm-address"
-                                                    type="text"
-                                                    className="pm-input"
-                                                    value={formData.address}
-                                                    onChange={handleFieldChange("address")}
-                                                    disabled={isSaving}
-                                                    maxLength={500}
-                                                />
-                                            </div>
-                                            {fieldErrors.address && <p className="pm-error">{fieldErrors.address}</p>}
-                                        </div>
-
-                                        <div className="pm-field">
-                                            <label htmlFor="pm-phone" className="pm-label">Phone</label>
+                                            <label htmlFor="pm-phone" className="pm-label">
+                                                Số điện thoại
+                                                {!formData.phone.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
                                             <div className={`pm-input-box ${fieldErrors.phone ? "is-error" : ""}`}>
                                                 <input
                                                     id="pm-phone"
                                                     type="tel"
                                                     className="pm-input"
+                                                    placeholder="VD: 0901 234 567"
                                                     value={formData.phone}
                                                     onChange={handleFieldChange("phone")}
                                                     disabled={isSaving}
@@ -653,11 +706,59 @@ function ProfileManagementPage() {
                                             </div>
                                             {fieldErrors.phone && <p className="pm-error">{fieldErrors.phone}</p>}
                                         </div>
+
+                                        <div className="pm-field">
+                                            <label htmlFor="pm-publicEmail" className="pm-label">
+                                                Email công khai
+                                                {!formData.publicEmail.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
+                                            <div className={`pm-input-box ${fieldErrors.publicEmail ? "is-error" : ""}`}>
+                                                <input
+                                                    id="pm-publicEmail"
+                                                    type="email"
+                                                    className="pm-input"
+                                                    placeholder="contact@yourbrand.vn"
+                                                    value={formData.publicEmail}
+                                                    onChange={handleFieldChange("publicEmail")}
+                                                    disabled={isSaving}
+                                                    maxLength={255}
+                                                />
+                                            </div>
+                                            {fieldErrors.publicEmail && <p className="pm-error">{fieldErrors.publicEmail}</p>}
+                                        </div>
                                     </div>
+
+                                    <div className="pm-field">
+                                        <label htmlFor="pm-address" className="pm-label">
+                                            Địa chỉ
+                                            {!formData.address.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                        </label>
+                                        <div className={`pm-input-box ${fieldErrors.address ? "is-error" : ""}`}>
+                                            <input
+                                                id="pm-address"
+                                                type="text"
+                                                className="pm-input"
+                                                placeholder="Số nhà, đường, quận/huyện, thành phố"
+                                                value={formData.address}
+                                                onChange={handleFieldChange("address")}
+                                                disabled={isSaving}
+                                                maxLength={500}
+                                            />
+                                        </div>
+                                        {fieldErrors.address && <p className="pm-error">{fieldErrors.address}</p>}
+                                    </div>
+                                </section>
+
+                                {/* Group 3: Social Links */}
+                                <section className="pm-section">
+                                    <h2 className="pm-section__title">3. Liên kết mạng xã hội &amp; Website</h2>
 
                                     <div className="pm-two-cols">
                                         <div className="pm-field">
-                                            <label htmlFor="pm-zalo" className="pm-label">Zalo URL</label>
+                                            <label htmlFor="pm-zalo" className="pm-label">
+                                                Zalo URL
+                                                {!formData.zaloUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
                                             <div className={`pm-input-box ${fieldErrors.zaloUrl ? "is-error" : ""}`}>
                                                 <input
                                                     id="pm-zalo"
@@ -674,7 +775,10 @@ function ProfileManagementPage() {
                                         </div>
 
                                         <div className="pm-field">
-                                            <label htmlFor="pm-facebook" className="pm-label">Facebook URL</label>
+                                            <label htmlFor="pm-facebook" className="pm-label">
+                                                Facebook URL
+                                                {!formData.facebookUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
                                             <div className={`pm-input-box ${fieldErrors.facebookUrl ? "is-error" : ""}`}>
                                                 <input
                                                     id="pm-facebook"
@@ -690,27 +794,181 @@ function ProfileManagementPage() {
                                             {fieldErrors.facebookUrl && <p className="pm-error">{fieldErrors.facebookUrl}</p>}
                                         </div>
                                     </div>
-                                </section>
 
-                                {/* Group 3: Brand Identity */}
-                                <section className="pm-section">
-                                    <h2 className="pm-section__title">3. Brand Identity</h2>
+                                    <div className="pm-two-cols">
+                                        <div className="pm-field">
+                                            <label htmlFor="pm-instagram" className="pm-label">
+                                                Instagram URL
+                                                {!formData.instagramUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
+                                            <div className={`pm-input-box ${fieldErrors.instagramUrl ? "is-error" : ""}`}>
+                                                <input
+                                                    id="pm-instagram"
+                                                    type="url"
+                                                    className="pm-input"
+                                                    placeholder="https://instagram.com/..."
+                                                    value={formData.instagramUrl}
+                                                    onChange={handleFieldChange("instagramUrl")}
+                                                    disabled={isSaving}
+                                                    maxLength={500}
+                                                />
+                                            </div>
+                                            {fieldErrors.instagramUrl && <p className="pm-error">{fieldErrors.instagramUrl}</p>}
+                                        </div>
+
+                                        <div className="pm-field">
+                                            <label htmlFor="pm-tiktok" className="pm-label">
+                                                TikTok URL
+                                                {!formData.tiktokUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </label>
+                                            <div className={`pm-input-box ${fieldErrors.tiktokUrl ? "is-error" : ""}`}>
+                                                <input
+                                                    id="pm-tiktok"
+                                                    type="url"
+                                                    className="pm-input"
+                                                    placeholder="https://tiktok.com/@..."
+                                                    value={formData.tiktokUrl}
+                                                    onChange={handleFieldChange("tiktokUrl")}
+                                                    disabled={isSaving}
+                                                    maxLength={500}
+                                                />
+                                            </div>
+                                            {fieldErrors.tiktokUrl && <p className="pm-error">{fieldErrors.tiktokUrl}</p>}
+                                        </div>
+                                    </div>
 
                                     <div className="pm-field">
-                                        <label htmlFor="pm-avatarUrl" className="pm-label">Avatar URL</label>
-                                        <div className={`pm-input-box ${fieldErrors.avatarUrl ? "is-error" : ""}`}>
+                                        <label htmlFor="pm-website" className="pm-label">
+                                            Website cá nhân / cửa hàng
+                                            {!formData.websiteUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                        </label>
+                                        <div className={`pm-input-box ${fieldErrors.websiteUrl ? "is-error" : ""}`}>
                                             <input
-                                                id="pm-avatarUrl"
+                                                id="pm-website"
                                                 type="url"
                                                 className="pm-input"
-                                                placeholder="https://example.com/logo.png"
-                                                value={formData.avatarUrl}
-                                                onChange={handleFieldChange("avatarUrl")}
+                                                placeholder="https://yourwebsite.vn"
+                                                value={formData.websiteUrl}
+                                                onChange={handleFieldChange("websiteUrl")}
                                                 disabled={isSaving}
                                                 maxLength={500}
                                             />
                                         </div>
-                                        {fieldErrors.avatarUrl && <p className="pm-error">{fieldErrors.avatarUrl}</p>}
+                                        {fieldErrors.websiteUrl && <p className="pm-error">{fieldErrors.websiteUrl}</p>}
+                                    </div>
+                                </section>
+
+                                {/* Group 4: Brand Identity & Media */}
+                                <section className="pm-section">
+                                    <div className="pm-section__head-row">
+                                        <h2 className="pm-section__title">4. Hình ảnh &amp; Nhận diện thương hiệu</h2>
+                                        <Link to="/dashboard/gallery" className="pm-gallery-jump-link">
+                                            <FiImage size={14} />
+                                            <span>Quản lý Thư viện ảnh ({galleryItems.length})</span>
+                                        </Link>
+                                    </div>
+
+                                    <div className="pm-media-grid">
+                                        <div className="pm-media-card">
+                                            <div className="pm-media-card__label">
+                                                Ảnh đại diện (Avatar)
+                                                {!formData.avatarUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </div>
+                                            <div className="pm-media-card__avatar-row">
+                                                <div className="pm-avatar-thumb">
+                                                    {formData.avatarUrl.trim() ? (
+                                                        <img
+                                                            src={
+                                                                localAssetPreviews[formData.avatarUrl.trim()] ||
+                                                                resolveMediaUrl(formData.avatarUrl.trim())
+                                                            }
+                                                            alt="Avatar cửa hàng"
+                                                        />
+                                                    ) : (
+                                                        <span>
+                                                            {(formData.shopName.trim() || "L").charAt(0).toUpperCase()}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="pm-media-card__actions">
+                                                    <button
+                                                        type="button"
+                                                        className="pm-btn pm-btn--secondary pm-btn--sm"
+                                                        onClick={() => setAssetPickerTarget("avatar")}
+                                                        disabled={isSaving}
+                                                    >
+                                                        <FiImage />
+                                                        <span>{formData.avatarUrl.trim() ? "Đổi Avatar" : "Chọn từ thư viện"}</span>
+                                                    </button>
+                                                    {formData.avatarUrl.trim() && (
+                                                        <button
+                                                            type="button"
+                                                            className="pm-btn pm-btn--ghost-danger pm-btn--sm"
+                                                            onClick={() => {
+                                                                setFormData((prev) => ({ ...prev, avatarUrl: "" }));
+                                                                setFieldErrors((prev) => ({ ...prev, avatarUrl: "" }));
+                                                                setSuccessMessage("");
+                                                            }}
+                                                            disabled={isSaving}
+                                                        >
+                                                            <FiTrash2 />
+                                                            <span>Gỡ ảnh</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {fieldErrors.avatarUrl && <p className="pm-error">{fieldErrors.avatarUrl}</p>}
+                                        </div>
+
+                                        <div className="pm-media-card">
+                                            <div className="pm-media-card__label">
+                                                Ảnh bìa (Cover Image)
+                                                {!formData.coverImageUrl.trim() && <span className="pm-unset-tag">Chưa thiết lập</span>}
+                                            </div>
+                                            <div className="pm-cover-preview">
+                                                {formData.coverImageUrl.trim() ? (
+                                                    <img
+                                                        src={
+                                                            localAssetPreviews[formData.coverImageUrl.trim()] ||
+                                                            resolveMediaUrl(formData.coverImageUrl.trim())
+                                                        }
+                                                        alt="Ảnh bìa cửa hàng"
+                                                    />
+                                                ) : (
+                                                    <div className="pm-cover-empty">
+                                                        <FiImage size={22} />
+                                                        <span>Chưa có ảnh bìa — Chọn ảnh để làm nổi bật trang Bio</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="pm-media-card__actions">
+                                                <button
+                                                    type="button"
+                                                    className="pm-btn pm-btn--secondary pm-btn--sm"
+                                                    onClick={() => setAssetPickerTarget("cover")}
+                                                    disabled={isSaving}
+                                                >
+                                                    <FiImage />
+                                                    <span>{formData.coverImageUrl.trim() ? "Đổi ảnh bìa" : "Chọn từ thư viện"}</span>
+                                                </button>
+                                                {formData.coverImageUrl.trim() && (
+                                                    <button
+                                                        type="button"
+                                                        className="pm-btn pm-btn--ghost-danger pm-btn--sm"
+                                                        onClick={() => {
+                                                            setFormData((prev) => ({ ...prev, coverImageUrl: "" }));
+                                                            setFieldErrors((prev) => ({ ...prev, coverImageUrl: "" }));
+                                                            setSuccessMessage("");
+                                                        }}
+                                                        disabled={isSaving}
+                                                    >
+                                                        <FiTrash2 />
+                                                        <span>Gỡ ảnh bìa</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {fieldErrors.coverImageUrl && <p className="pm-error">{fieldErrors.coverImageUrl}</p>}
+                                        </div>
                                     </div>
 
                                     <div className="pm-field">
@@ -772,19 +1030,62 @@ function ProfileManagementPage() {
 
                     <aside className="pm-preview-col" aria-label="Live Bio Page Preview">
                         <div className="pm-preview-card-wrap">
-                            <h2 className="pm-preview-heading">Live Preview</h2>
+                            <h2 className="pm-preview-heading">Xem trước trang Bio</h2>
                             <ProfilePreview
                                 shopName={formData.shopName}
                                 slug={formData.slug}
                                 bio={formData.bio}
-                                avatarUrl={formData.avatarUrl}
+                                avatarUrl={
+                                    localAssetPreviews[formData.avatarUrl.trim()] || formData.avatarUrl
+                                }
+                                coverImageUrl={
+                                    localAssetPreviews[formData.coverImageUrl.trim()] ||
+                                    formData.coverImageUrl
+                                }
                                 themeColor={formData.themeColor}
                                 address={formData.address}
                                 phone={formData.phone}
+                                publicEmail={formData.publicEmail}
+                                zaloUrl={formData.zaloUrl}
+                                facebookUrl={formData.facebookUrl}
+                                instagramUrl={formData.instagramUrl}
+                                tiktokUrl={formData.tiktokUrl}
+                                websiteUrl={formData.websiteUrl}
+                                businessTypeLabel={getBusinessTypeConfig(formData.businessType).label}
+                                galleryItems={galleryItems}
+                                showPublicLink
                             />
                         </div>
                     </aside>
                 </div>
+
+                <AssetLibraryModal
+                    isOpen={Boolean(assetPickerTarget)}
+                    mode="modal-single"
+                    onClose={() => setAssetPickerTarget(null)}
+                    onSelectSingle={(asset) => {
+                        if (!asset) return;
+                        const assetId = asset.id || asset.assetId;
+                        if (!assetId) return;
+                        const publicPath = `/api/public/assets/${assetId}`;
+                        if (asset.url) {
+                            setLocalAssetPreviews((prev) => ({
+                                ...prev,
+                                [publicPath]: asset.url
+                            }));
+                        }
+                        if (assetPickerTarget === "avatar") {
+                            setFormData((prev) => ({ ...prev, avatarUrl: publicPath }));
+                            setFieldErrors((prev) => ({ ...prev, avatarUrl: "" }));
+                        } else if (assetPickerTarget === "cover") {
+                            setFormData((prev) => ({ ...prev, coverImageUrl: publicPath }));
+                            setFieldErrors((prev) => ({ ...prev, coverImageUrl: "" }));
+                        }
+                        setGeneralError("");
+                        setSuccessMessage("");
+                        setAssetPickerTarget(null);
+                    }}
+                />
             </div>
         </div>
     );

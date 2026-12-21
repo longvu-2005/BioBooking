@@ -6,6 +6,7 @@ import {
     FiChevronRight,
     FiClock,
     FiGrid,
+    FiImage,
     FiLayers,
     FiLayout,
     FiLogOut,
@@ -22,6 +23,7 @@ import { useAuth } from "../../hooks/useAuth";
 const ICON_MAP = {
     grid: FiGrid,
     shop: FiShoppingBag,
+    image: FiImage,
     scissors: FiScissors,
     calendar: FiCalendar,
     clock: FiClock,

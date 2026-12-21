@@ -80,7 +80,8 @@ export const getModuleNavDefinitions = (profile) => {
     const enabled = resolveProfileModules(profile);
     const items = [
         { key: "overview", to: "/dashboard", label: "Tổng quan", iconKey: "grid", end: true },
-        { key: "profile", to: "/dashboard/profile", label: "Quản lý cửa hàng", iconKey: "shop" }
+        { key: "profile", to: "/dashboard/profile", label: "Quản lý cửa hàng", iconKey: "shop" },
+        { key: "gallery", to: "/dashboard/gallery", label: "Thư viện ảnh", iconKey: "image" }
     ];
 
     if (enabled.includes("service_booking")) {

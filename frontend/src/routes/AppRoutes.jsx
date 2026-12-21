@@ -11,6 +11,7 @@ import RestaurantSettingsPage from "../features/restaurant/RestaurantSettingsPag
 import RestaurantTableManagementPage from "../features/restaurant/RestaurantTableManagementPage";
 import RestaurantReservationManagementPage from "../features/restaurant/RestaurantReservationManagementPage";
 import OnboardingPage from "../features/onboarding/OnboardingPage";
+import GalleryManagementPage from "../features/profile/GalleryManagementPage";
 import ProfileManagementPage from "../features/profile/ProfileManagementPage";
 import PublicBioPage from "../features/public/PublicBioPage";
 import PublicWebsitePage from "../features/public/PublicWebsitePage";
@@ -28,6 +29,11 @@ import { useAuth } from "../hooks/useAuth";
 function KeyedWebsiteBuilder() {
     const { activeProfileId } = useAuth();
     return <WebsiteBuilderPage key={activeProfileId || "no-profile"} />;
+}
+
+function KeyedGalleryManagement() {
+    const { activeProfileId } = useAuth();
+    return <GalleryManagementPage key={activeProfileId || "no-profile"} />;
 }
 
 function AppRoutes() {
@@ -85,6 +91,7 @@ function AppRoutes() {
                 >
                     <Route index element={<DashboardPage />} />
                     <Route path="profile" element={<ProfileManagementPage />} />
+                    <Route path="gallery" element={<KeyedGalleryManagement />} />
                     <Route path="services" element={<ServicesPage />} />
                     <Route path="bookings" element={<BookingsPage />} />
                     <Route path="availability" element={<AvailabilityPage />} />

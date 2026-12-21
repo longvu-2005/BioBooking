@@ -200,3 +200,8 @@
   - Integrated `WebsiteAssets` + `StorageAdapter` across Profile Avatar/Cover, Services `imageUrl`, and Gallery (auto-creating `WebsiteSites` on upload, public serving, and `409 ASSET_IN_USE` delete protection).
   - Implemented `/api/gallery` CRUD & reorder endpoints with Multi-Store `ProfileId` isolation and extended `GET /api/public/:slug` with `coverImageUrl`, `publicEmail`, social/website links, and `gallery[]`.
   - Verified with `test-phase22-group2-bio-foundation.mjs` and Phase 18/20/21 regression suites (all PASS).
+- **Group 22.3 – Owner Bio Content Management (COMPLETED):**
+  - Extended `ProfileManagementPage.jsx` with `publicEmail`, `instagramUrl`, `tiktokUrl`, `websiteUrl`, `(Chưa thiết lập)` indicators, and `AssetLibraryModal` integration for Avatar & Cover Image.
+  - Built `GalleryManagementPage.jsx` (`/dashboard/gallery`) + `galleryService.js` using Phase 22.2 `/api/gallery` contract (CRUD, active toggle, Up/Down + drag-and-drop reorder with rollback, delete confirmation, Multi-Store `activeProfileId` isolation).
+  - Upgraded `ProfilePreview.jsx` to preview Cover, Avatar, Business Type, Contact, Socials, active Gallery thumbnails, and public Bio link.
+  - Verified with `oxlint` (0 warnings, 0 errors), `vite build`, `test-phase22-group3-owner-bio.mjs`, and `test-phase22-group2-bio-foundation.mjs` (all PASS).

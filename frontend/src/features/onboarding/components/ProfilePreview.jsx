@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { FiExternalLink, FiGlobe, FiMail, FiMapPin, FiPhone } from "react-icons/fi";
+import { resolveMediaUrl } from "../../../services/galleryService";
 
 const THEME_STYLES = {
     pink: {
@@ -33,23 +35,70 @@ const THEME_STYLES = {
     }
 };
 
-function ProfilePreview({ shopName, slug, bio, avatarUrl, themeColor, address = "", phone = "" }) {
-    const [imgError, setImgError] = useState(false);
+function ProfilePreview({
+    shopName = "",
+    slug = "",
+    bio = "",
+    avatarUrl = "",
+    coverImageUrl = "",
+    themeColor = "pink",
+    address = "",
+    phone = "",
+    publicEmail = "",
+    zaloUrl = "",
+    facebookUrl = "",
+    instagramUrl = "",
+    tiktokUrl = "",
+    websiteUrl = "",
+    businessTypeLabel = "",
+    galleryItems = [],
+    showPublicLink = false
+}) {
+    const [failedAvatarSrc, setFailedAvatarSrc] = useState("");
+    const [failedCoverSrc, setFailedCoverSrc] = useState("");
     const palette = THEME_STYLES[themeColor] || THEME_STYLES.pink;
-    const displayShop = shopName.trim() || "Your Shop Name";
+    const displayShop = shopName.trim() || "Tên cửa hàng của bạn";
     const initial = displayShop.charAt(0).toUpperCase();
-    const showAvatar = Boolean(avatarUrl.trim()) && !imgError;
+
+    const resolvedAvatar = resolveMediaUrl(avatarUrl);
+    const resolvedCover = resolveMediaUrl(coverImageUrl);
+    const showAvatar = Boolean(resolvedAvatar) && failedAvatarSrc !== resolvedAvatar;
+    const showCover = Boolean(resolvedCover) && failedCoverSrc !== resolvedCover;
+
+    const socialChips = [
+        zaloUrl?.trim() ? { key: "zalo", label: "Zalo" } : null,
+        facebookUrl?.trim() ? { key: "fb", label: "Facebook" } : null,
+        instagramUrl?.trim() ? { key: "ig", label: "Instagram" } : null,
+        tiktokUrl?.trim() ? { key: "tt", label: "TikTok" } : null,
+        websiteUrl?.trim() ? { key: "web", label: "Website" } : null
+    ].filter(Boolean);
+
+    const activeGallery = Array.isArray(galleryItems)
+        ? galleryItems.filter((item) => item && item.isActive !== false).slice(0, 6)
+        : [];
 
     return (
         <div className="bio-preview-card" aria-label="Bio page preview">
-            <div className="bio-preview-card__banner" style={{ background: palette.headerBg }}>
+            <div
+                className={`bio-preview-card__banner ${showCover ? "has-cover" : ""}`}
+                style={{ background: palette.headerBg }}
+            >
+                {showCover && (
+                    <img
+                        key={resolvedCover}
+                        src={resolvedCover}
+                        alt={`Ảnh bìa ${displayShop}`}
+                        className="bio-preview-card__cover-img"
+                        onError={() => setFailedCoverSrc(resolvedCover)}
+                    />
+                )}
                 <div className="bio-preview-card__avatar" style={{ color: palette.accentText }}>
                     {showAvatar ? (
                         <img
-                            key={avatarUrl.trim()}
-                            src={avatarUrl.trim()}
+                            key={resolvedAvatar}
+                            src={resolvedAvatar}
                             alt={displayShop}
-                            onError={() => setImgError(true)}
+                            onError={() => setFailedAvatarSrc(resolvedAvatar)}
                         />
                     ) : (
                         <span>{initial}</span>
@@ -58,6 +107,14 @@ function ProfilePreview({ shopName, slug, bio, avatarUrl, themeColor, address = 
             </div>
 
             <div className="bio-preview-card__body">
+                {businessTypeLabel && (
+                    <span
+                        className="bio-preview-card__type-badge"
+                        style={{ backgroundColor: palette.softBg, color: palette.accentText }}
+                    >
+                        {businessTypeLabel}
+                    </span>
+                )}
                 <div className="bio-preview-card__title">{displayShop}</div>
                 <div
                     className="bio-preview-card__slug"
@@ -66,24 +123,62 @@ function ProfilePreview({ shopName, slug, bio, avatarUrl, themeColor, address = 
                     longbio.vn/{slug || "your-shop"}
                 </div>
                 {bio.trim() && <p className="bio-preview-card__bio">{bio.trim()}</p>}
-                {(address.trim() || phone.trim()) && (
-                    <div
-                        style={{
-                            marginTop: "10px",
-                            fontSize: "12px",
-                            color: "#475569",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "3px"
-                        }}
-                    >
-                        {address.trim() && <span>📍 {address.trim()}</span>}
-                        {phone.trim() && <span>📞 {phone.trim()}</span>}
+
+                {(address.trim() || phone.trim() || publicEmail.trim()) && (
+                    <div className="bio-preview-card__contact-list">
+                        {address.trim() && (
+                            <span><FiMapPin size={12} /> {address.trim()}</span>
+                        )}
+                        {phone.trim() && (
+                            <span><FiPhone size={12} /> {phone.trim()}</span>
+                        )}
+                        {publicEmail.trim() && (
+                            <span><FiMail size={12} /> {publicEmail.trim()}</span>
+                        )}
                     </div>
                 )}
+
+                {socialChips.length > 0 && (
+                    <div className="bio-preview-card__socials" aria-label="Liên kết mạng xã hội">
+                        {socialChips.map((chip) => (
+                            <span key={chip.key} className="bio-preview-card__social-pill">
+                                <FiGlobe size={11} /> {chip.label}
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                {activeGallery.length > 0 && (
+                    <div className="bio-preview-card__gallery" aria-label="Xem trước thư viện ảnh">
+                        <div className="bio-preview-card__gallery-title">Thư viện hình ảnh</div>
+                        <div className="bio-preview-card__gallery-grid">
+                            {activeGallery.map((item) => (
+                                <div key={item.id} className="bio-preview-card__gallery-thumb">
+                                    <img
+                                        src={resolveMediaUrl(item.imageUrl)}
+                                        alt={item.caption || "Ảnh thư viện"}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 <div className="bio-preview-card__cta" style={{ backgroundColor: palette.accentBg }}>
-                    Book Appointment
+                    Xem trang Bio &amp; Tương tác
                 </div>
+
+                {showPublicLink && slug?.trim() && (
+                    <a
+                        href={`/public/${slug.trim()}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bio-preview-card__public-link"
+                    >
+                        <span>Mở trang Bio công khai</span>
+                        <FiExternalLink size={13} />
+                    </a>
+                )}
             </div>
         </div>
     );
