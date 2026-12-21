@@ -22,7 +22,7 @@ const ROUTE_TITLES = {
 function DashboardLayout() {
     const location = useLocation();
     const navigate = useNavigate();
-    const { logout } = useAuth();
+    const { logout, activeProfileId } = useAuth();
 
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -52,7 +52,7 @@ function DashboardLayout() {
                 />
 
                 <main className="dash-content">
-                    <Outlet />
+                    <Outlet key={activeProfileId || "no-profile"} />
                 </main>
             </div>
         </div>

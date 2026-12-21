@@ -3,7 +3,11 @@ const menuItemService = require("../services/menuItemService");
 
 const listCategories = async (req, res, next) => {
     try {
-        const categories = await menuCategoryService.listCategories(req.user.id, req.user.role);
+        const categories = await menuCategoryService.listCategories(
+            req.user.id,
+            req.user.role,
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({ success: true, data: { categories } });
     } catch (error) {
         return next(error);
@@ -12,7 +16,12 @@ const listCategories = async (req, res, next) => {
 
 const createCategory = async (req, res, next) => {
     try {
-        const category = await menuCategoryService.createCategory(req.user.id, req.user.role, req.body);
+        const category = await menuCategoryService.createCategory(
+            req.user.id,
+            req.user.role,
+            req.body,
+            req.requestedProfileId ?? null
+        );
         return res.status(201).json({
             success: true,
             message: "Tạo danh mục thực đơn thành công.",
@@ -29,7 +38,8 @@ const updateCategory = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -47,7 +57,8 @@ const updateCategoryStatus = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -67,7 +78,8 @@ const deleteCategory = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            { unassignItems }
+            { unassignItems },
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -84,7 +96,8 @@ const reorderCategories = async (req, res, next) => {
         const categories = await menuCategoryService.reorderCategories(
             req.user.id,
             req.user.role,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -98,11 +111,16 @@ const reorderCategories = async (req, res, next) => {
 
 const listMenuItems = async (req, res, next) => {
     try {
-        const items = await menuItemService.listMenuItems(req.user.id, req.user.role, {
-            categoryId: req.query?.categoryId,
-            status: req.query?.status,
-            search: req.query?.search
-        });
+        const items = await menuItemService.listMenuItems(
+            req.user.id,
+            req.user.role,
+            {
+                categoryId: req.query?.categoryId,
+                status: req.query?.status,
+                search: req.query?.search
+            },
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({ success: true, data: { items } });
     } catch (error) {
         return next(error);
@@ -114,7 +132,8 @@ const getMenuItemById = async (req, res, next) => {
         const item = await menuItemService.getMenuItemById(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: { item } });
     } catch (error) {
@@ -124,7 +143,12 @@ const getMenuItemById = async (req, res, next) => {
 
 const createMenuItem = async (req, res, next) => {
     try {
-        const item = await menuItemService.createMenuItem(req.user.id, req.user.role, req.body);
+        const item = await menuItemService.createMenuItem(
+            req.user.id,
+            req.user.role,
+            req.body,
+            req.requestedProfileId ?? null
+        );
         return res.status(201).json({
             success: true,
             message: "Thêm món vào thực đơn thành công.",
@@ -141,7 +165,8 @@ const updateMenuItem = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -159,7 +184,8 @@ const updateMenuItemAvailability = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -176,7 +202,8 @@ const deleteMenuItem = async (req, res, next) => {
         const data = await menuItemService.deleteMenuItem(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -193,7 +220,8 @@ const reorderMenuItems = async (req, res, next) => {
         const items = await menuItemService.reorderMenuItems(
             req.user.id,
             req.user.role,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,

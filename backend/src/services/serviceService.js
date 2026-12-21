@@ -1,4 +1,5 @@
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,21 +18,14 @@ const assertValidUuid = (id, label = "ID dịch vụ") => {
     }
 };
 
-const getOwnerProfileId = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được quản lý dịch vụ.");
-    }
-
-    const result = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id FROM dbo.Profiles WHERE AccountId = @AccountId");
-
-    if (result.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng. Vui lòng hoàn tất Onboarding.");
-    }
-
-    return result.recordset[0].Id;
+const getOwnerProfileId = async (pool, accountId, userRole, requestedProfileId = null) => {
+    const context = await resolveOwnerProfileContext(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId
+    );
+    return context.profileId;
 };
 
 const formatService = (row) => ({
@@ -54,9 +48,14 @@ const normalizeOptionalString = (value) => {
     return trimmed.length > 0 ? trimmed : null;
 };
 
-const listServices = async (accountId, userRole, { search = "", status = "all" } = {}) => {
+const listServices = async (
+    accountId,
+    userRole,
+    { search = "", status = "all" } = {},
+    requestedProfileId = null
+) => {
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const request = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["ProfileId = @ProfileId"];
@@ -83,10 +82,10 @@ const listServices = async (accountId, userRole, { search = "", status = "all" }
     return result.recordset.map(formatService);
 };
 
-const getServiceById = async (accountId, userRole, serviceId) => {
+const getServiceById = async (accountId, userRole, serviceId, requestedProfileId = null) => {
     assertValidUuid(serviceId);
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const result = await pool
         .request()
@@ -105,9 +104,9 @@ const getServiceById = async (accountId, userRole, serviceId) => {
     return formatService(result.recordset[0]);
 };
 
-const createService = async (accountId, userRole, payload) => {
+const createService = async (accountId, userRole, payload, requestedProfileId = null) => {
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const result = await pool
         .request()
@@ -136,10 +135,10 @@ const createService = async (accountId, userRole, payload) => {
     return formatService(result.recordset[0]);
 };
 
-const updateService = async (accountId, userRole, serviceId, payload) => {
+const updateService = async (accountId, userRole, serviceId, payload, requestedProfileId = null) => {
     assertValidUuid(serviceId);
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const result = await pool
         .request()
@@ -180,10 +179,10 @@ const updateService = async (accountId, userRole, serviceId, payload) => {
     return formatService(result.recordset[0]);
 };
 
-const toggleServiceStatus = async (accountId, userRole, serviceId) => {
+const toggleServiceStatus = async (accountId, userRole, serviceId, requestedProfileId = null) => {
     assertValidUuid(serviceId);
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const result = await pool
         .request()
@@ -212,10 +211,10 @@ const toggleServiceStatus = async (accountId, userRole, serviceId) => {
     return formatService(result.recordset[0]);
 };
 
-const deleteService = async (accountId, userRole, serviceId) => {
+const deleteService = async (accountId, userRole, serviceId, requestedProfileId = null) => {
     assertValidUuid(serviceId);
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const bookingCheck = await pool
         .request()

@@ -9,7 +9,11 @@ const toMinutes = (hhmm) => {
 
 const getAvailabilities = async (req, res, next) => {
     try {
-        const availabilities = await availabilityService.getMyAvailabilities(req.user.id, req.user.role);
+        const availabilities = await availabilityService.getMyAvailabilities(
+            req.user.id,
+            req.user.role,
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({
             success: true,
             data: { availabilities }
@@ -88,7 +92,8 @@ const updateAvailabilities = async (req, res, next) => {
         const updated = await availabilityService.upsertMyAvailabilities(
             req.user.id,
             req.user.role,
-            normalized
+            normalized,
+            req.requestedProfileId ?? null
         );
 
         return res.status(200).json({

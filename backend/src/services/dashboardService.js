@@ -1,4 +1,5 @@
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 
 const createHttpError = (statusCode, message) => {
     const error = new Error(message);
@@ -26,23 +27,14 @@ const formatStartTime = (value) => {
     return String(value).slice(0, 5);
 };
 
-const getOverview = async (accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được truy cập Dashboard.");
-    }
-
+const getOverview = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-
-    const profileResult = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id FROM dbo.Profiles WHERE AccountId = @AccountId");
-
-    if (profileResult.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng. Vui lòng hoàn tất Onboarding.");
-    }
-
-    const profileId = profileResult.recordset[0].Id;
+    const { profileId } = await resolveOwnerProfileContext(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId
+    );
 
     const [bookingStatsResult, serviceStatsResult, recentBookingsResult] = await Promise.all([
         pool

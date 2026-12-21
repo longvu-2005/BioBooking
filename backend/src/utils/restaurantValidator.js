@@ -1,5 +1,6 @@
 const { sql } = require("../config/database");
 const { normalizeBusinessType, resolveEffectiveModules } = require("../config/businessModules");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 const {
     getMultiBusinessSchemaCapabilities,
     fetchProfileModuleRows
@@ -26,27 +27,13 @@ const createHttpError = (statusCode, message, field = null, appCode = null) => {
     return error;
 };
 
-const getOwnerRestaurantContext = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được quản lý nhà hàng.");
-    }
-
+const getOwnerRestaurantContext = async (pool, accountId, userRole, requestedProfileId = null) => {
     const schema = await getMultiBusinessSchemaCapabilities(pool);
-    const profRes = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query(`
-            SELECT Id${schema.hasBusinessType ? ", BusinessType" : ""}
-            FROM dbo.Profiles
-            WHERE AccountId = @AccountId
-        `);
+    const context = await resolveOwnerProfileContext(pool, accountId, userRole, requestedProfileId, {
+        hasBusinessType: schema.hasBusinessType
+    });
 
-    if (profRes.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng.");
-    }
-
-    const profileRow = profRes.recordset[0];
-    const businessType = normalizeBusinessType(profileRow.BusinessType);
+    const businessType = normalizeBusinessType(context.profile.businessType);
     if (!ALLOWED_RESTAURANT_BUSINESS_TYPES.includes(businessType)) {
         throw createHttpError(
             403,
@@ -56,7 +43,7 @@ const getOwnerRestaurantContext = async (pool, accountId, userRole) => {
         );
     }
 
-    const moduleRows = await fetchProfileModuleRows(pool, profileRow.Id, schema);
+    const moduleRows = await fetchProfileModuleRows(pool, context.profileId, schema);
     const enabledModules = resolveEffectiveModules(businessType, moduleRows);
 
     if (!enabledModules.includes("table_reservation")) {
@@ -69,7 +56,7 @@ const getOwnerRestaurantContext = async (pool, accountId, userRole) => {
     }
 
     return {
-        profileId: profileRow.Id,
+        profileId: context.profileId,
         businessType,
         enabledModules
     };

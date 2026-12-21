@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 const { getStorageAdapter } = require("../website/storage");
 const { validateUploadedImageFile } = require("../website/assets/assetValidation");
 const { isAssetReferencedInDocuments, extractReferencedAssetIds, normalizeUuid } = require("../website/assets/assetReferenceScanner");
@@ -16,21 +17,12 @@ function createHttpError(statusCode, message, field = null, appCode = null) {
     return error;
 }
 
-async function getOwnerProfile(pool, accountId, userRole) {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới có quyền quản lý tài nguyên Website.");
-    }
-
-    const res = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id, ShopName FROM dbo.Profiles WHERE AccountId = @AccountId");
-
-    if (res.recordset.length === 0) {
-        throw createHttpError(404, "Không tìm thấy hồ sơ cửa hàng.");
-    }
-
-    return res.recordset[0];
+async function getOwnerProfile(pool, accountId, userRole, requestedProfileId = null) {
+    const context = await resolveOwnerProfileContext(pool, accountId, userRole, requestedProfileId);
+    return {
+        Id: context.profileId,
+        ShopName: context.profile.shopName
+    };
 }
 
 async function getSiteByProfileId(pool, profileId) {
@@ -62,9 +54,14 @@ function formatAssetMetadata(row) {
     };
 }
 
-async function uploadAsset(accountId, userRole, uploadedFile, deps = {}) {
+async function uploadAsset(accountId, userRole, uploadedFile, deps = {}, requestedProfileId = null) {
     const pool = await (deps.getPool ? deps.getPool() : getPool());
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
+    );
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -129,9 +126,14 @@ async function uploadAsset(accountId, userRole, uploadedFile, deps = {}) {
     }
 }
 
-async function listAssets(accountId, userRole, query = {}, deps = {}) {
+async function listAssets(accountId, userRole, query = {}, deps = {}, requestedProfileId = null) {
     const pool = await (deps.getPool ? deps.getPool() : getPool());
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
+    );
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -197,13 +199,18 @@ async function listAssets(accountId, userRole, query = {}, deps = {}) {
     };
 }
 
-async function getAssetById(accountId, userRole, assetId, deps = {}) {
+async function getAssetById(accountId, userRole, assetId, deps = {}, requestedProfileId = null) {
     if (!UUID_REGEX.test(String(assetId || ""))) {
         throw createHttpError(400, "ID ảnh không hợp lệ.");
     }
 
     const pool = await (deps.getPool ? deps.getPool() : getPool());
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
+    );
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -242,7 +249,12 @@ async function getOwnerAssetFile(assetId, options = {}, deps = {}) {
         }
         siteId = decoded.siteId;
     } else if (options.accountId) {
-        const profile = await getOwnerProfile(pool, options.accountId, options.userRole);
+        const profile = await getOwnerProfile(
+            pool,
+            options.accountId,
+            options.userRole,
+            options.profileId ?? null
+        );
         const site = await getSiteByProfileId(pool, profile.Id);
         if (!site) {
             throw createHttpError(404, "Website Site chưa được khởi tạo.");
@@ -362,13 +374,18 @@ async function getPublicAssetFile(assetId, deps = {}) {
     }
 }
 
-async function deleteAsset(accountId, userRole, assetId, deps = {}) {
+async function deleteAsset(accountId, userRole, assetId, deps = {}, requestedProfileId = null) {
     if (!UUID_REGEX.test(String(assetId || ""))) {
         throw createHttpError(400, "ID ảnh không hợp lệ.");
     }
 
     const pool = await (deps.getPool ? deps.getPool() : getPool());
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
+    );
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {

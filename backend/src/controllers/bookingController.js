@@ -2,11 +2,16 @@ const bookingService = require("../services/bookingService");
 
 const listBookings = async (req, res, next) => {
     try {
-        const bookings = await bookingService.listOwnerBookings(req.user.id, req.user.role, {
-            status: req.query.status,
-            date: req.query.date,
-            search: req.query.search
-        });
+        const bookings = await bookingService.listOwnerBookings(
+            req.user.id,
+            req.user.role,
+            {
+                status: req.query.status,
+                date: req.query.date,
+                search: req.query.search
+            },
+            req.requestedProfileId ?? null
+        );
 
         return res.status(200).json({
             success: true,
@@ -24,7 +29,8 @@ const updateBookingStatus = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            status
+            status,
+            req.requestedProfileId ?? null
         );
 
         return res.status(200).json({

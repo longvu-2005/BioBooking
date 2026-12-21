@@ -19,9 +19,9 @@ const formatCategory = (row) => ({
     updatedAt: row.UpdatedAt
 });
 
-const listCategories = async (accountId, userRole) => {
+const listCategories = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -43,10 +43,10 @@ const listCategories = async (accountId, userRole) => {
     return res.recordset.map(formatCategory);
 };
 
-const createCategory = async (accountId, userRole, payload) => {
+const createCategory = async (accountId, userRole, payload, requestedProfileId = null) => {
     const data = validateCategoryPayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -66,13 +66,13 @@ const createCategory = async (accountId, userRole, payload) => {
     return formatCategory({ ...res.recordset[0], ItemCount: 0 });
 };
 
-const updateCategory = async (accountId, userRole, categoryId, payload) => {
+const updateCategory = async (accountId, userRole, categoryId, payload, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(categoryId || ""))) {
         throw createHttpError(400, "ID danh mục không hợp lệ.");
     }
     const data = validateCategoryPayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -112,7 +112,13 @@ const updateCategory = async (accountId, userRole, categoryId, payload) => {
     });
 };
 
-const updateCategoryStatus = async (accountId, userRole, categoryId, payload = {}) => {
+const updateCategoryStatus = async (
+    accountId,
+    userRole,
+    categoryId,
+    payload = {},
+    requestedProfileId = null
+) => {
     if (!UUID_REGEX.test(String(categoryId || ""))) {
         throw createHttpError(400, "ID danh mục không hợp lệ.");
     }
@@ -121,7 +127,7 @@ const updateCategoryStatus = async (accountId, userRole, categoryId, payload = {
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -144,13 +150,19 @@ const updateCategoryStatus = async (accountId, userRole, categoryId, payload = {
     return formatCategory(res.recordset[0]);
 };
 
-const deleteCategory = async (accountId, userRole, categoryId, { unassignItems = false } = {}) => {
+const deleteCategory = async (
+    accountId,
+    userRole,
+    categoryId,
+    { unassignItems = false } = {},
+    requestedProfileId = null
+) => {
     if (!UUID_REGEX.test(String(categoryId || ""))) {
         throw createHttpError(400, "ID danh mục không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;
@@ -229,10 +241,10 @@ const deleteCategory = async (accountId, userRole, categoryId, { unassignItems =
     }
 };
 
-const reorderCategories = async (accountId, userRole, payload) => {
+const reorderCategories = async (accountId, userRole, payload, requestedProfileId = null) => {
     const orderedIds = validateReorderIds(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;

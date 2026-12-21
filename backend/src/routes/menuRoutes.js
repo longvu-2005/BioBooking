@@ -1,10 +1,12 @@
 const express = require("express");
 const menuController = require("../controllers/menuController");
 const { authenticate } = require("../middlewares/authMiddleware");
+const { attachOwnerProfileContext } = require("../middlewares/profileContextMiddleware");
 
 const router = express.Router();
 
 router.use(authenticate);
+router.use(attachOwnerProfileContext);
 
 router.get("/categories", menuController.listCategories);
 router.post("/categories", menuController.createCategory);

@@ -6,7 +6,9 @@ const uploadAsset = async (req, res, next) => {
         const asset = await websiteAssetService.uploadAsset(
             req.user.id,
             req.user.role,
-            req.uploadedAssetFile
+            req.uploadedAssetFile,
+            {},
+            req.requestedProfileId ?? null
         );
         return res.status(201).json({
             success: true,
@@ -20,7 +22,13 @@ const uploadAsset = async (req, res, next) => {
 
 const listAssets = async (req, res, next) => {
     try {
-        const result = await websiteAssetService.listAssets(req.user.id, req.user.role, req.query || {});
+        const result = await websiteAssetService.listAssets(
+            req.user.id,
+            req.user.role,
+            req.query || {},
+            {},
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({ success: true, data: result });
     } catch (error) {
         return next(error);
@@ -32,7 +40,9 @@ const getAssetById = async (req, res, next) => {
         const asset = await websiteAssetService.getAssetById(
             req.user.id,
             req.user.role,
-            req.params.assetId
+            req.params.assetId,
+            {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: { asset } });
     } catch (error) {
@@ -52,6 +62,7 @@ const getOwnerAssetFile = async (req, res, next) => {
         const file = await websiteAssetService.getOwnerAssetFile(req.params.assetId, {
             accountId: req.user?.id,
             userRole: req.user?.role,
+            profileId: req.requestedProfileId ?? req.headers?.["x-profile-id"] ?? null,
             token: req.query?.token
         });
         res.set({
@@ -70,7 +81,9 @@ const deleteAsset = async (req, res, next) => {
         const result = await websiteAssetService.deleteAsset(
             req.user.id,
             req.user.role,
-            req.params.assetId
+            req.params.assetId,
+            {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,

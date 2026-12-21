@@ -1,10 +1,12 @@
 const express = require("express");
 const tableReservationController = require("../controllers/tableReservationController");
 const { authenticate } = require("../middlewares/authMiddleware");
+const { attachOwnerProfileContext } = require("../middlewares/profileContextMiddleware");
 
 const router = express.Router();
 
 router.use(authenticate);
+router.use(attachOwnerProfileContext);
 
 router.get("/", tableReservationController.listReservations);
 router.get("/schedule", tableReservationController.getSchedule);

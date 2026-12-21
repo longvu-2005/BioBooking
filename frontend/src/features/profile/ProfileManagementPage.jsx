@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
     FiAlertCircle,
     FiCheckCircle,
-    FiLoader
+    FiExternalLink,
+    FiLoader,
+    FiPlus
 } from "react-icons/fi";
 import { useAuth } from "../../hooks/useAuth";
 import {
@@ -13,9 +15,10 @@ import {
     normalizeBusinessType,
     resolveProfileModules
 } from "../../config/businessModules";
-import { checkSlug, getMyProfile, updateMyProfile } from "../../services/profileService";
+import { checkSlug, getProfileById, updateProfileById } from "../../services/profileService";
 import { SLUG_REGEX, toSlugSuggestion } from "../../utils/validators";
 import ProfilePreview from "../onboarding/components/ProfilePreview";
+import CreateStoreModal from "./CreateStoreModal";
 import "./ProfileManagement.css";
 
 const PHONE_REGEX = /^[0-9+\-\s().]{7,20}$/;
@@ -55,12 +58,21 @@ const mapProfileToForm = (profile) => {
 };
 
 function ProfileManagementPage() {
-    const navigate = useNavigate();
-    const { profile: contextProfile, setAuthSession } = useAuth();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const {
+        profile: contextProfile,
+        profiles,
+        activeProfileId,
+        switchProfile,
+        refreshProfiles,
+        setAuthSession
+    } = useAuth();
 
     const [initialForm, setInitialForm] = useState(() => mapProfileToForm(contextProfile));
     const [formData, setFormData] = useState(() => mapProfileToForm(contextProfile));
     const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+    const [createModalOpen, setCreateModalOpen] = useState(false);
+    const isCreateModalOpen = createModalOpen || searchParams.get("action") === "create";
     const [slugCheck, setSlugCheck] = useState({ slug: "", status: "idle" });
     const [fieldErrors, setFieldErrors] = useState({});
     const [generalError, setGeneralError] = useState("");
@@ -71,8 +83,13 @@ function ProfileManagementPage() {
         let isMounted = true;
 
         const fetchProfile = async () => {
+            if (!activeProfileId) {
+                if (isMounted) setIsLoadingProfile(false);
+                return;
+            }
+            setIsLoadingProfile(true);
             try {
-                const res = await getMyProfile();
+                const res = await getProfileById(activeProfileId);
                 const freshProfile = res?.data?.profile;
                 if (isMounted && freshProfile) {
                     const mapped = mapProfileToForm(freshProfile);
@@ -85,8 +102,7 @@ function ProfileManagementPage() {
                     return;
                 }
                 if (error.response?.status === 404) {
-                    setAuthSession({ profile: null });
-                    navigate("/onboarding", { replace: true });
+                    await refreshProfiles();
                     return;
                 }
                 setGeneralError(
@@ -104,7 +120,7 @@ function ProfileManagementPage() {
         return () => {
             isMounted = false;
         };
-    }, [navigate, setAuthSession]);
+    }, [activeProfileId, refreshProfiles, setAuthSession]);
 
     const normalizedSlug = formData.slug.trim().toLowerCase();
     const initialSlug = initialForm.slug.trim().toLowerCase();
@@ -133,7 +149,7 @@ function ProfileManagementPage() {
 
         const timerId = window.setTimeout(async () => {
             try {
-                const res = await checkSlug(normalizedSlug, controller.signal);
+                const res = await checkSlug(normalizedSlug, controller.signal, activeProfileId);
                 setSlugCheck({
                     slug: normalizedSlug,
                     status: res?.data?.available ? "available" : "taken"
@@ -153,7 +169,7 @@ function ProfileManagementPage() {
             window.clearTimeout(timerId);
             controller.abort();
         };
-    }, [normalizedSlug, initialSlug]);
+    }, [normalizedSlug, initialSlug, activeProfileId]);
 
     const isDirty = useMemo(() => {
         return JSON.stringify(formData) !== JSON.stringify(initialForm);
@@ -284,14 +300,14 @@ function ProfileManagementPage() {
                 themeColor: formData.themeColor
             };
 
-            const res = await updateMyProfile(payload);
+            const res = await updateProfileById(activeProfileId, payload);
             const updatedProfile = res?.data?.profile;
 
             if (updatedProfile) {
                 const mapped = mapProfileToForm(updatedProfile);
                 setInitialForm(mapped);
                 setFormData(mapped);
-                setAuthSession({ profile: updatedProfile });
+                await refreshProfiles({ preferredProfileId: updatedProfile.id });
             }
 
             setSuccessMessage(res?.message || "Cập nhật thông tin cửa hàng thành công.");
@@ -349,12 +365,83 @@ function ProfileManagementPage() {
     return (
         <div className="pm-page">
             <div className="pm-shell">
-                <div className="pm-header">
-                    <h2 className="pm-title">Quản lý thông tin cửa hàng</h2>
-                    <p className="pm-subtitle">
-                        Cập nhật thông tin tiệm, liên hệ và giao diện trang đặt lịch LongBio của bạn.
-                    </p>
+                <div className="pm-header pm-header--row">
+                    <div>
+                        <h2 className="pm-title">Quản lý cửa hàng</h2>
+                        <p className="pm-subtitle">
+                            Quản lý danh sách cửa hàng và cập nhật thông tin trang đặt lịch LongBio của bạn.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        className="pm-btn pm-btn--primary"
+                        onClick={() => setCreateModalOpen(true)}
+                    >
+                        <FiPlus />
+                        <span>Tạo cửa hàng mới</span>
+                    </button>
                 </div>
+
+                {profiles.length > 0 && (
+                    <section className="pm-stores-panel" aria-label="Danh sách cửa hàng">
+                        <div className="pm-stores-grid">
+                            {profiles.map((store) => {
+                                const isActive = store.id === activeProfileId;
+                                const btCfg = getBusinessTypeConfig(normalizeBusinessType(store.businessType));
+                                return (
+                                    <div
+                                        key={store.id}
+                                        className={`pm-store-card ${isActive ? "is-active" : ""}`}
+                                    >
+                                        <div className="pm-store-card__top">
+                                            <div>
+                                                <div className="pm-store-card__name">{store.shopName}</div>
+                                                <div className="pm-store-card__slug">/{store.slug}</div>
+                                            </div>
+                                            <span className="pm-store-card__badge">{btCfg.label}</span>
+                                        </div>
+                                        <div className="pm-store-card__actions">
+                                            {isActive ? (
+                                                <span className="pm-store-card__active-tag">Đang chọn</span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    className="pm-btn pm-btn--secondary pm-btn--sm"
+                                                    onClick={() => switchProfile(store.id)}
+                                                >
+                                                    Chuyển sang cửa hàng này
+                                                </button>
+                                            )}
+                                            <a
+                                                href={`/public/${encodeURIComponent(store.slug)}`}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="pm-store-card__link"
+                                            >
+                                                <span>Xem Bio</span>
+                                                <FiExternalLink />
+                                            </a>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )}
+
+                <CreateStoreModal
+                    isOpen={isCreateModalOpen}
+                    onClose={() => {
+                        setCreateModalOpen(false);
+                        if (searchParams.get("action") === "create") {
+                            setSearchParams({}, { replace: true });
+                        }
+                    }}
+                    onCreated={async (created) => {
+                        await refreshProfiles({ preferredProfileId: created.id });
+                        setSuccessMessage(`Đã tạo cửa hàng "${created.shopName}" thành công.`);
+                    }}
+                />
 
                 {generalError && (
                     <div className="pm-alert pm-alert--error" role="alert">

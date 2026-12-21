@@ -64,10 +64,15 @@ const validateServicePayload = (body) => {
 
 const listServices = async (req, res, next) => {
     try {
-        const services = await serviceService.listServices(req.user.id, req.user.role, {
-            search: req.query.search,
-            status: req.query.status
-        });
+        const services = await serviceService.listServices(
+            req.user.id,
+            req.user.role,
+            {
+                search: req.query.search,
+                status: req.query.status
+            },
+            req.requestedProfileId ?? null
+        );
 
         return res.status(200).json({
             success: true,
@@ -80,7 +85,12 @@ const listServices = async (req, res, next) => {
 
 const getServiceById = async (req, res, next) => {
     try {
-        const service = await serviceService.getServiceById(req.user.id, req.user.role, req.params.id);
+        const service = await serviceService.getServiceById(
+            req.user.id,
+            req.user.role,
+            req.params.id,
+            req.requestedProfileId ?? null
+        );
 
         return res.status(200).json({
             success: true,
@@ -98,7 +108,12 @@ const createService = async (req, res, next) => {
             return res.status(400).json({ success: false, ...validation.error });
         }
 
-        const service = await serviceService.createService(req.user.id, req.user.role, validation.data);
+        const service = await serviceService.createService(
+            req.user.id,
+            req.user.role,
+            validation.data,
+            req.requestedProfileId ?? null
+        );
 
         return res.status(201).json({
             success: true,
@@ -121,7 +136,8 @@ const updateService = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            validation.data
+            validation.data,
+            req.requestedProfileId ?? null
         );
 
         return res.status(200).json({
@@ -136,7 +152,12 @@ const updateService = async (req, res, next) => {
 
 const toggleService = async (req, res, next) => {
     try {
-        const service = await serviceService.toggleServiceStatus(req.user.id, req.user.role, req.params.id);
+        const service = await serviceService.toggleServiceStatus(
+            req.user.id,
+            req.user.role,
+            req.params.id,
+            req.requestedProfileId ?? null
+        );
 
         return res.status(200).json({
             success: true,
@@ -150,7 +171,12 @@ const toggleService = async (req, res, next) => {
 
 const deleteService = async (req, res, next) => {
     try {
-        await serviceService.deleteService(req.user.id, req.user.role, req.params.id);
+        await serviceService.deleteService(
+            req.user.id,
+            req.user.role,
+            req.params.id,
+            req.requestedProfileId ?? null
+        );
 
         return res.status(200).json({
             success: true,

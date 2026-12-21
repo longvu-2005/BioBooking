@@ -3,7 +3,11 @@ const restaurantTableService = require("../services/restaurantTableService");
 
 const getSettings = async (req, res, next) => {
     try {
-        const settings = await restaurantSettingsService.getSettings(req.user.id, req.user.role);
+        const settings = await restaurantSettingsService.getSettings(
+            req.user.id,
+            req.user.role,
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({ success: true, data: { settings } });
     } catch (error) {
         return next(error);
@@ -15,7 +19,8 @@ const updateSettings = async (req, res, next) => {
         const settings = await restaurantSettingsService.upsertSettings(
             req.user.id,
             req.user.role,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -29,11 +34,16 @@ const updateSettings = async (req, res, next) => {
 
 const listTables = async (req, res, next) => {
     try {
-        const tables = await restaurantTableService.listTables(req.user.id, req.user.role, {
-            areaName: req.query?.areaName,
-            status: req.query?.status,
-            search: req.query?.search
-        });
+        const tables = await restaurantTableService.listTables(
+            req.user.id,
+            req.user.role,
+            {
+                areaName: req.query?.areaName,
+                status: req.query?.status,
+                search: req.query?.search
+            },
+            req.requestedProfileId ?? null
+        );
         return res.status(200).json({ success: true, data: { tables } });
     } catch (error) {
         return next(error);
@@ -45,7 +55,8 @@ const getTableById = async (req, res, next) => {
         const table = await restaurantTableService.getTableById(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: { table } });
     } catch (error) {
@@ -58,7 +69,8 @@ const createTable = async (req, res, next) => {
         const table = await restaurantTableService.createTable(
             req.user.id,
             req.user.role,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(201).json({
             success: true,
@@ -76,7 +88,8 @@ const updateTable = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -94,7 +107,8 @@ const updateTableStatus = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -111,7 +125,8 @@ const deleteTable = async (req, res, next) => {
         const data = await restaurantTableService.deleteTable(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -128,7 +143,8 @@ const reorderTables = async (req, res, next) => {
         const tables = await restaurantTableService.reorderTables(
             req.user.id,
             req.user.role,
-            req.body
+            req.body,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,

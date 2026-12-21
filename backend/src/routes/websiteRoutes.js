@@ -3,6 +3,7 @@ const websiteController = require("../controllers/websiteController");
 const websiteAssetController = require("../controllers/websiteAssetController");
 const websiteAiRoutes = require("./websiteAiRoutes");
 const { authenticate } = require("../middlewares/authMiddleware");
+const { attachOwnerProfileContext } = require("../middlewares/profileContextMiddleware");
 const { singleAssetUploadMiddleware } = require("../middlewares/assetUploadMiddleware");
 
 const router = express.Router();
@@ -20,6 +21,7 @@ router.get(
 );
 
 router.use(authenticate);
+router.use(attachOwnerProfileContext);
 
 router.use("/ai", websiteAiRoutes);
 

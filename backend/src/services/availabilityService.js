@@ -1,4 +1,5 @@
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 
 const createHttpError = (statusCode, message, field = null) => {
     const error = new Error(message);
@@ -7,19 +8,14 @@ const createHttpError = (statusCode, message, field = null) => {
     return error;
 };
 
-const getOwnerProfileId = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được quản lý khung giờ hoạt động.");
-    }
-    const result = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id FROM dbo.Profiles WHERE AccountId = @AccountId");
-
-    if (result.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng.");
-    }
-    return result.recordset[0].Id;
+const getOwnerProfileId = async (pool, accountId, userRole, requestedProfileId = null) => {
+    const context = await resolveOwnerProfileContext(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId
+    );
+    return context.profileId;
 };
 
 const formatTimeStr = (value) => {
@@ -28,9 +24,9 @@ const formatTimeStr = (value) => {
     return String(value).slice(0, 5);
 };
 
-const getMyAvailabilities = async (accountId, userRole) => {
+const getMyAvailabilities = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const result = await pool
         .request()
@@ -73,11 +69,13 @@ const getMyAvailabilities = async (accountId, userRole) => {
     return days;
 };
 
-const upsertMyAvailabilities = async (accountId, userRole, days) => {
+const upsertMyAvailabilities = async (accountId, userRole, days, requestedProfileId = null) => {
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
-    const transaction = new sql.Transaction(pool);
+    const transaction = typeof pool.transaction === "function" ? pool.transaction() : new sql.Transaction(pool);
+    const getTxRequest = () =>
+        typeof transaction.request === "function" ? transaction.request() : new sql.Request(transaction);
     let started = false;
 
     try {
@@ -88,13 +86,13 @@ const upsertMyAvailabilities = async (accountId, userRole, days) => {
             const startSql = `${item.startTime}:00`;
             const endSql = `${item.endTime}:00`;
 
-            const existing = await new sql.Request(transaction)
+            const existing = await getTxRequest()
                 .input("ProfileId", sql.UniqueIdentifier, profileId)
                 .input("DayOfWeek", sql.TinyInt, item.dayOfWeek)
                 .query("SELECT Id FROM dbo.Availabilities WHERE ProfileId = @ProfileId AND DayOfWeek = @DayOfWeek");
 
             if (existing.recordset.length > 0) {
-                await new sql.Request(transaction)
+                await getTxRequest()
                     .input("ProfileId", sql.UniqueIdentifier, profileId)
                     .input("DayOfWeek", sql.TinyInt, item.dayOfWeek)
                     .input("StartTime", sql.VarChar(8), startSql)
@@ -111,7 +109,7 @@ const upsertMyAvailabilities = async (accountId, userRole, days) => {
                         WHERE ProfileId = @ProfileId AND DayOfWeek = @DayOfWeek
                     `);
             } else {
-                await new sql.Request(transaction)
+                await getTxRequest()
                     .input("ProfileId", sql.UniqueIdentifier, profileId)
                     .input("DayOfWeek", sql.TinyInt, item.dayOfWeek)
                     .input("StartTime", sql.VarChar(8), startSql)
@@ -128,7 +126,7 @@ const upsertMyAvailabilities = async (accountId, userRole, days) => {
         await transaction.commit();
         started = false;
 
-        return getMyAvailabilities(accountId, userRole);
+        return getMyAvailabilities(accountId, userRole, requestedProfileId);
     } catch (error) {
         if (started) {
             try {

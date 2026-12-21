@@ -1,4 +1,5 @@
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -159,19 +160,14 @@ const validateBookingSlot = ({
     return { valid: true, slotEnd };
 };
 
-const getOwnerProfileId = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được quản lý lịch hẹn.");
-    }
-    const result = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query("SELECT Id FROM dbo.Profiles WHERE AccountId = @AccountId");
-
-    if (result.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng.");
-    }
-    return result.recordset[0].Id;
+const getOwnerProfileId = async (pool, accountId, userRole, requestedProfileId = null) => {
+    const context = await resolveOwnerProfileContext(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId
+    );
+    return context.profileId;
 };
 
 const formatBooking = (row) => ({
@@ -442,9 +438,14 @@ const createBookingForProfile = async (profileId, payload) => {
     }
 };
 
-const listOwnerBookings = async (accountId, userRole, { status = "all", date = "", search = "" } = {}) => {
+const listOwnerBookings = async (
+    accountId,
+    userRole,
+    { status = "all", date = "", search = "" } = {},
+    requestedProfileId = null
+) => {
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const request = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["b.ProfileId = @ProfileId"];
@@ -479,7 +480,13 @@ const listOwnerBookings = async (accountId, userRole, { status = "all", date = "
     return result.recordset.map(formatBooking);
 };
 
-const updateBookingStatus = async (accountId, userRole, bookingId, nextStatus) => {
+const updateBookingStatus = async (
+    accountId,
+    userRole,
+    bookingId,
+    nextStatus,
+    requestedProfileId = null
+) => {
     if (!UUID_REGEX.test(String(bookingId || ""))) {
         throw createHttpError(400, "ID lịch hẹn không hợp lệ.");
     }
@@ -488,7 +495,7 @@ const updateBookingStatus = async (accountId, userRole, bookingId, nextStatus) =
     }
 
     const pool = await getPool();
-    const profileId = await getOwnerProfileId(pool, accountId, userRole);
+    const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
 
     const existing = await pool
         .request()

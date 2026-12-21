@@ -4,7 +4,8 @@ const listNotifications = async (req, res, next) => {
     try {
         const notifications = await notificationService.listOwnerNotifications(
             req.user.id,
-            req.user.role
+            req.user.role,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,

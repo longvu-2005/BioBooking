@@ -23,6 +23,12 @@ import NotFoundPage from "../pages/NotFoundPage";
 import ProtectedRoute from "./ProtectedRoute";
 import ModuleProtectedRoute from "./ModuleProtectedRoute";
 import PublicRoute from "./PublicRoute";
+import { useAuth } from "../hooks/useAuth";
+
+function KeyedWebsiteBuilder() {
+    const { activeProfileId } = useAuth();
+    return <WebsiteBuilderPage key={activeProfileId || "no-profile"} />;
+}
 
 function AppRoutes() {
     return (
@@ -122,7 +128,7 @@ function AppRoutes() {
                     path="/dashboard/website/builder/:pageId"
                     element={
                         <ProtectedRoute mode="dashboard" ownerOnly>
-                            <WebsiteBuilderPage />
+                            <KeyedWebsiteBuilder />
                         </ProtectedRoute>
                     }
                 />

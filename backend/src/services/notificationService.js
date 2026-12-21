@@ -1,5 +1,6 @@
 const { sql, getPool } = require("../config/database");
 const { normalizeBusinessType, resolveEffectiveModules } = require("../config/businessModules");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 const {
     getMultiBusinessSchemaCapabilities,
     fetchProfileModuleRows
@@ -11,30 +12,18 @@ const createHttpError = (statusCode, message) => {
     return error;
 };
 
-const getOwnerProfileContext = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới có quyền xem thông báo.");
-    }
+const getOwnerProfileContext = async (pool, accountId, userRole, requestedProfileId = null) => {
     const schema = await getMultiBusinessSchemaCapabilities(pool);
-    const result = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query(`
-            SELECT Id${schema.hasBusinessType ? ", BusinessType" : ""}
-            FROM dbo.Profiles
-            WHERE AccountId = @AccountId
-        `);
+    const context = await resolveOwnerProfileContext(pool, accountId, userRole, requestedProfileId, {
+        hasBusinessType: schema.hasBusinessType
+    });
 
-    if (result.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng.");
-    }
-    const profileRow = result.recordset[0];
-    const businessType = normalizeBusinessType(profileRow.BusinessType);
-    const moduleRows = await fetchProfileModuleRows(pool, profileRow.Id, schema);
+    const businessType = normalizeBusinessType(context.profile.businessType);
+    const moduleRows = await fetchProfileModuleRows(pool, context.profileId, schema);
     const enabledModules = resolveEffectiveModules(businessType, moduleRows);
 
     return {
-        profileId: profileRow.Id,
+        profileId: context.profileId,
         businessType,
         enabledModules
     };
@@ -120,9 +109,14 @@ const hasTableReservationsSchema = async (pool) => {
     return Boolean(res.recordset[0]?.HasTableReservations);
 };
 
-const listOwnerNotifications = async (accountId, userRole) => {
+const listOwnerNotifications = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const { profileId, enabledModules } = await getOwnerProfileContext(pool, accountId, userRole);
+    const { profileId, enabledModules } = await getOwnerProfileContext(
+        pool,
+        accountId,
+        userRole,
+        requestedProfileId
+    );
 
     if (enabledModules.includes("table_reservation")) {
         const hasSchema = await hasTableReservationsSchema(pool);

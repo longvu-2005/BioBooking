@@ -1,7 +1,27 @@
 import api from "./api";
 
+export const listMyProfiles = async () => {
+    const response = await api.get("/profiles");
+    return response.data;
+};
+
 export const createProfile = async (payload) => {
     const response = await api.post("/profiles", payload);
+    return response.data;
+};
+
+export const getProfileById = async (profileId) => {
+    const response = await api.get(`/profiles/${encodeURIComponent(profileId)}`);
+    return response.data;
+};
+
+export const updateProfileById = async (profileId, payload) => {
+    const response = await api.put(`/profiles/${encodeURIComponent(profileId)}`, payload);
+    return response.data;
+};
+
+export const updateProfileModulesById = async (profileId, payload) => {
+    const response = await api.patch(`/profiles/${encodeURIComponent(profileId)}/modules`, payload);
     return response.data;
 };
 
@@ -25,9 +45,10 @@ export const updateMyBusinessModules = async (payload) => {
     return response.data;
 };
 
-export const checkSlug = async (slug, signal) => {
+export const checkSlug = async (slug, signal, profileId = null) => {
     const response = await api.get(`/profiles/check-slug/${encodeURIComponent(slug)}`, {
-        signal
+        signal,
+        ...(profileId ? { params: { profileId } } : {})
     });
     return response.data;
 };

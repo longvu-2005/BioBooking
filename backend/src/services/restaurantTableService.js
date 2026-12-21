@@ -25,10 +25,11 @@ const formatTable = (row) => ({
 const listTables = async (
     accountId,
     userRole,
-    { areaName = "", status = "all", search = "" } = {}
+    { areaName = "", status = "all", search = "" } = {},
+    requestedProfileId = null
 ) => {
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const request = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["ProfileId = @ProfileId"];
@@ -65,13 +66,13 @@ const listTables = async (
     return res.recordset.map(formatTable);
 };
 
-const getTableById = async (accountId, userRole, tableId) => {
+const getTableById = async (accountId, userRole, tableId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(tableId || ""))) {
         throw createHttpError(400, "ID bàn không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -92,10 +93,10 @@ const getTableById = async (accountId, userRole, tableId) => {
     return formatTable(res.recordset[0]);
 };
 
-const createTable = async (accountId, userRole, payload) => {
+const createTable = async (accountId, userRole, payload, requestedProfileId = null) => {
     const data = validateTablePayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const dupRes = await pool
         .request()
@@ -152,13 +153,13 @@ const createTable = async (accountId, userRole, payload) => {
     }
 };
 
-const updateTable = async (accountId, userRole, tableId, payload) => {
+const updateTable = async (accountId, userRole, tableId, payload, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(tableId || ""))) {
         throw createHttpError(400, "ID bàn không hợp lệ.");
     }
     const data = validateTablePayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const dupRes = await pool
         .request()
@@ -230,7 +231,7 @@ const updateTable = async (accountId, userRole, tableId, payload) => {
     }
 };
 
-const updateTableStatus = async (accountId, userRole, tableId, payload = {}) => {
+const updateTableStatus = async (accountId, userRole, tableId, payload = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(tableId || ""))) {
         throw createHttpError(400, "ID bàn không hợp lệ.");
     }
@@ -244,7 +245,7 @@ const updateTableStatus = async (accountId, userRole, tableId, payload = {}) => 
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -268,13 +269,13 @@ const updateTableStatus = async (accountId, userRole, tableId, payload = {}) => 
     return formatTable(res.recordset[0]);
 };
 
-const deleteTable = async (accountId, userRole, tableId) => {
+const deleteTable = async (accountId, userRole, tableId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(tableId || ""))) {
         throw createHttpError(400, "ID bàn không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;
@@ -348,10 +349,10 @@ const deleteTable = async (accountId, userRole, tableId) => {
     }
 };
 
-const reorderTables = async (accountId, userRole, payload) => {
+const reorderTables = async (accountId, userRole, payload, requestedProfileId = null) => {
     const orderedIds = validateReorderIds(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;

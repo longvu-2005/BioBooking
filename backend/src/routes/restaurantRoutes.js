@@ -1,10 +1,12 @@
 const express = require("express");
 const restaurantController = require("../controllers/restaurantController");
 const { authenticate } = require("../middlewares/authMiddleware");
+const { attachOwnerProfileContext } = require("../middlewares/profileContextMiddleware");
 
 const router = express.Router();
 
 router.use(authenticate);
+router.use(attachOwnerProfileContext);
 
 router.get("/settings", restaurantController.getSettings);
 router.put("/settings", restaurantController.updateSettings);

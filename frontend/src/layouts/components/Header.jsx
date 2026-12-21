@@ -4,6 +4,7 @@ import { FiBell, FiChevronDown, FiLogOut, FiMenu, FiRefreshCw, FiShoppingBag } f
 import { resolveProfileModules } from "../../config/businessModules";
 import { useAuth } from "../../hooks/useAuth";
 import { getNotifications } from "../../services/notificationService";
+import StoreSwitcher from "./StoreSwitcher";
 
 const NOTIF_STATUS_LABELS = {
     pending: "Chờ duyệt",
@@ -26,9 +27,10 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null
     const [isNotifLoading, setIsNotifLoading] = useState(Boolean(initialOverrides?.isNotifLoading));
     const [notifError, setNotifError] = useState(initialOverrides?.notifError || "");
     const [reloadNotifKey, setReloadNotifKey] = useState(0);
+    const notifStorageKey = `notif_seen_${user?.id || "anon"}_${profile?.id || "none"}`;
     const [lastSeenAt, setLastSeenAt] = useState(() => {
         if (typeof window === "undefined") return "";
-        return localStorage.getItem(`notif_seen_${user?.id || "anon"}`) || "";
+        return localStorage.getItem(notifStorageKey) || "";
     });
     const [avatarError, setAvatarError] = useState(false);
 
@@ -56,15 +58,22 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null
     }, []);
 
     useEffect(() => {
-        if (initialOverrides?.skipFetch || user?.role !== "owner" || !profile) {
+        if (initialOverrides?.skipFetch || user?.role !== "owner" || !profile?.id) {
             return undefined;
         }
         const controller = new AbortController();
+        const activeNotifKey = `notif_seen_${user?.id || "anon"}_${profile.id}`;
         (async () => {
             await Promise.resolve();
             if (controller.signal.aborted) return;
-            setIsNotifLoading(true);
+            setNotifications([]);
             setNotifError("");
+            setNotifOpen(false);
+            setAvatarError(false);
+            if (typeof window !== "undefined") {
+                setLastSeenAt(localStorage.getItem(activeNotifKey) || "");
+            }
+            setIsNotifLoading(true);
             try {
                 const res = await getNotifications(controller.signal);
                 if (!controller.signal.aborted) {
@@ -82,7 +91,7 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null
             }
         })();
         return () => controller.abort();
-    }, [user?.role, profile, reloadNotifKey, initialOverrides?.skipFetch]);
+    }, [user?.id, user?.role, profile?.id, reloadNotifKey, initialOverrides?.skipFetch]);
 
     const enabledModules = useMemo(() => resolveProfileModules(profile), [profile]);
     const isTableReservationMode = enabledModules.includes("table_reservation");
@@ -104,7 +113,7 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null
     const markAllRead = () => {
         const nowIso = new Date().toISOString();
         if (typeof window !== "undefined") {
-            localStorage.setItem(`notif_seen_${user?.id || "anon"}`, nowIso);
+            localStorage.setItem(notifStorageKey, nowIso);
         }
         setLastSeenAt(nowIso);
     };
@@ -141,6 +150,8 @@ function Header({ pageTitle, onOpenMobileMenu, onLogout, initialOverrides = null
             </div>
 
             <div className="dash-header__right">
+                {user?.role === "owner" && <StoreSwitcher />}
+
                 <div className="dash-notif-wrap" ref={notifRef}>
                     <button
                         type="button"

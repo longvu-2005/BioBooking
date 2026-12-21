@@ -28,9 +28,9 @@ const formatSettings = (profileId, row) => {
     };
 };
 
-const getSettings = async (accountId, userRole) => {
+const getSettings = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -46,10 +46,10 @@ const getSettings = async (accountId, userRole) => {
     return formatSettings(profileId, res.recordset[0] || null);
 };
 
-const upsertSettings = async (accountId, userRole, payload) => {
+const upsertSettings = async (accountId, userRole, payload, requestedProfileId = null) => {
     const data = validateSettingsPayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;

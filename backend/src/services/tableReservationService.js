@@ -653,7 +653,8 @@ const resolveScheduleDateRange = ({ date, startDate, endDate } = {}) => {
 const listOwnerReservations = async (
     accountId,
     userRole,
-    { status = "all", date = "", search = "", page, limit } = {}
+    { status = "all", date = "", search = "", page, limit } = {},
+    requestedProfileId = null
 ) => {
     const parsedPage = parsePositiveIntParam(page, "page", 1);
     const parsedLimit = parsePositiveIntParam(
@@ -664,7 +665,7 @@ const listOwnerReservations = async (
     );
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const baseRequest = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["ProfileId = @ProfileId"];
@@ -766,10 +767,10 @@ const listOwnerReservations = async (
     };
 };
 
-const getOwnerReservationSchedule = async (accountId, userRole, query = {}) => {
+const getOwnerReservationSchedule = async (accountId, userRole, query = {}, requestedProfileId = null) => {
     const range = resolveScheduleDateRange(query);
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const [tablesRes, reservationsRes, availRes] = await Promise.all([
         pool
@@ -859,13 +860,13 @@ const getOwnerReservationSchedule = async (accountId, userRole, query = {}) => {
     };
 };
 
-const getOwnerReservationById = async (accountId, userRole, reservationId) => {
+const getOwnerReservationById = async (accountId, userRole, reservationId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(reservationId || ""))) {
         throw createHttpError(400, "ID đặt bàn không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -890,7 +891,13 @@ const getOwnerReservationById = async (accountId, userRole, reservationId) => {
     return formatReservation(row, tableMap.get(String(row.Id).toLowerCase()) || []);
 };
 
-const confirmOwnerReservation = async (accountId, userRole, reservationId, payload = {}) => {
+const confirmOwnerReservation = async (
+    accountId,
+    userRole,
+    reservationId,
+    payload = {},
+    requestedProfileId = null
+) => {
     if (!UUID_REGEX.test(String(reservationId || ""))) {
         throw createHttpError(400, "ID đặt bàn không hợp lệ.");
     }
@@ -901,7 +908,7 @@ const confirmOwnerReservation = async (accountId, userRole, reservationId, paylo
             : null;
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;
@@ -1047,14 +1054,15 @@ const transitionSimpleReservationStatus = async (
     accountId,
     userRole,
     reservationId,
-    { expectedStatus, nextStatus, ownerNote = null, timeRule = null }
+    { expectedStatus, nextStatus, ownerNote = null, timeRule = null },
+    requestedProfileId = null
 ) => {
     if (!UUID_REGEX.test(String(reservationId || ""))) {
         throw createHttpError(400, "ID đặt bàn không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerRestaurantContext(pool, accountId, userRole, requestedProfileId);
 
     const existingRes = await pool
         .request()
@@ -1149,35 +1157,35 @@ const transitionSimpleReservationStatus = async (
     return formatReservation(updRes.recordset[0], tableMap.get(String(reservationId).toLowerCase()) || []);
 };
 
-const rejectOwnerReservation = (accountId, userRole, reservationId, payload = {}) =>
+const rejectOwnerReservation = (accountId, userRole, reservationId, payload = {}, requestedProfileId = null) =>
     transitionSimpleReservationStatus(accountId, userRole, reservationId, {
         expectedStatus: "pending",
         nextStatus: "rejected",
         ownerNote: payload.ownerNote
-    });
+    }, requestedProfileId);
 
-const cancelOwnerReservation = (accountId, userRole, reservationId, payload = {}) =>
+const cancelOwnerReservation = (accountId, userRole, reservationId, payload = {}, requestedProfileId = null) =>
     transitionSimpleReservationStatus(accountId, userRole, reservationId, {
         expectedStatus: "confirmed",
         nextStatus: "cancelled",
         ownerNote: payload.ownerNote
-    });
+    }, requestedProfileId);
 
-const completeOwnerReservation = (accountId, userRole, reservationId, payload = {}) =>
+const completeOwnerReservation = (accountId, userRole, reservationId, payload = {}, requestedProfileId = null) =>
     transitionSimpleReservationStatus(accountId, userRole, reservationId, {
         expectedStatus: "confirmed",
         nextStatus: "completed",
         ownerNote: payload.ownerNote,
         timeRule: "after_end"
-    });
+    }, requestedProfileId);
 
-const noShowOwnerReservation = (accountId, userRole, reservationId, payload = {}) =>
+const noShowOwnerReservation = (accountId, userRole, reservationId, payload = {}, requestedProfileId = null) =>
     transitionSimpleReservationStatus(accountId, userRole, reservationId, {
         expectedStatus: "confirmed",
         nextStatus: "no_show",
         ownerNote: payload.ownerNote,
         timeRule: "after_start"
-    });
+    }, requestedProfileId);
 
 module.exports = {
     getPublicReservationOptionsBySlug,

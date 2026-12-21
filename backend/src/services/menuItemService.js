@@ -73,10 +73,11 @@ const verifyAssetOwnershipForProfile = async (runner, profileId, assetId) => {
 const listMenuItems = async (
     accountId,
     userRole,
-    { categoryId = "", status = "all", search = "" } = {}
+    { categoryId = "", status = "all", search = "" } = {},
+    requestedProfileId = null
 ) => {
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const request = pool.request().input("ProfileId", sql.UniqueIdentifier, profileId);
     const conditions = ["mi.ProfileId = @ProfileId"];
@@ -120,13 +121,13 @@ const listMenuItems = async (
     return res.recordset.map(formatMenuItem);
 };
 
-const getMenuItemById = async (accountId, userRole, itemId) => {
+const getMenuItemById = async (accountId, userRole, itemId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(itemId || ""))) {
         throw createHttpError(400, "ID món không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -150,10 +151,10 @@ const getMenuItemById = async (accountId, userRole, itemId) => {
     return formatMenuItem(res.recordset[0]);
 };
 
-const createMenuItem = async (accountId, userRole, payload) => {
+const createMenuItem = async (accountId, userRole, payload, requestedProfileId = null) => {
     const data = validateMenuItemPayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     await verifyCategoryOwnership(pool, profileId, data.categoryId);
     await verifyAssetOwnershipForProfile(pool, profileId, data.assetId);
@@ -181,16 +182,16 @@ const createMenuItem = async (accountId, userRole, payload) => {
             )
         `);
 
-    return getMenuItemById(accountId, userRole, insertRes.recordset[0].Id);
+    return getMenuItemById(accountId, userRole, insertRes.recordset[0].Id, requestedProfileId);
 };
 
-const updateMenuItem = async (accountId, userRole, itemId, payload) => {
+const updateMenuItem = async (accountId, userRole, itemId, payload, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(itemId || ""))) {
         throw createHttpError(400, "ID món không hợp lệ.");
     }
     const data = validateMenuItemPayload(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     await verifyCategoryOwnership(pool, profileId, data.categoryId);
     await verifyAssetOwnershipForProfile(pool, profileId, data.assetId);
@@ -227,10 +228,16 @@ const updateMenuItem = async (accountId, userRole, itemId, payload) => {
         throw createHttpError(404, "Không tìm thấy món trong thực đơn.");
     }
 
-    return getMenuItemById(accountId, userRole, itemId);
+    return getMenuItemById(accountId, userRole, itemId, requestedProfileId);
 };
 
-const updateMenuItemAvailability = async (accountId, userRole, itemId, payload = {}) => {
+const updateMenuItemAvailability = async (
+    accountId,
+    userRole,
+    itemId,
+    payload = {},
+    requestedProfileId = null
+) => {
     if (!UUID_REGEX.test(String(itemId || ""))) {
         throw createHttpError(400, "ID món không hợp lệ.");
     }
@@ -244,7 +251,7 @@ const updateMenuItemAvailability = async (accountId, userRole, itemId, payload =
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const res = await pool
         .request()
@@ -262,16 +269,16 @@ const updateMenuItemAvailability = async (accountId, userRole, itemId, payload =
         throw createHttpError(404, "Không tìm thấy món trong thực đơn.");
     }
 
-    return getMenuItemById(accountId, userRole, itemId);
+    return getMenuItemById(accountId, userRole, itemId, requestedProfileId);
 };
 
-const deleteMenuItem = async (accountId, userRole, itemId) => {
+const deleteMenuItem = async (accountId, userRole, itemId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(itemId || ""))) {
         throw createHttpError(400, "ID món không hợp lệ.");
     }
 
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     // Delete only MenuItem row; never delete WebsiteAssets when deleting a MenuItem.
     const res = await pool
@@ -291,10 +298,10 @@ const deleteMenuItem = async (accountId, userRole, itemId) => {
     return { id: String(itemId).toLowerCase() };
 };
 
-const reorderMenuItems = async (accountId, userRole, payload) => {
+const reorderMenuItems = async (accountId, userRole, payload, requestedProfileId = null) => {
     const orderedIds = validateReorderIds(payload);
     const pool = await getPool();
-    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole);
+    const { profileId } = await getOwnerMenuContext(pool, accountId, userRole, requestedProfileId);
 
     const useTransaction = typeof pool.transaction === "function";
     const transaction = useTransaction ? pool.transaction() : null;

@@ -545,4 +545,228 @@
     .dash-account-trigger {
         padding: 4px;
     }
+
+    .dash-store-trigger__meta {
+        display: none;
+    }
+}
+
+/* Store Switcher */
+.dash-store-switcher {
+    position: relative;
+}
+
+.dash-store-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px 5px 6px;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #0f172a;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    max-width: 240px;
+}
+
+.dash-store-trigger:hover {
+    border-color: #cbd5e1;
+    background: #ffffff;
+}
+
+.dash-store-trigger__avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.dash-store-trigger__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.dash-store-trigger__meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    line-height: 1.2;
+}
+
+.dash-store-trigger__name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 150px;
+}
+
+.dash-store-trigger__type {
+    font-size: 11px;
+    color: #64748b;
+}
+
+.dash-store-trigger__chevron {
+    color: #64748b;
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+
+.dash-store-trigger__chevron.is-open {
+    transform: rotate(180deg);
+}
+
+.dash-store-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 300px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    z-index: 60;
+    overflow: hidden;
+}
+
+.dash-store-popover__header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    border-bottom: 1px solid #f1f5f9;
+    background: #f8fafc;
+}
+
+.dash-store-popover__list {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dash-store-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    color: #0f172a;
+}
+
+.dash-store-option:hover {
+    background: #f1f5f9;
+}
+
+.dash-store-option.is-active {
+    background: #eff6ff;
+}
+
+.dash-store-option__avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: #334155;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.dash-store-option.is-active .dash-store-option__avatar {
+    background: #2563eb;
+}
+
+.dash-store-option__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.dash-store-option__info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.dash-store-option__name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dash-store-option__sub {
+    font-size: 11px;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dash-store-option__check {
+    color: #2563eb;
+    flex-shrink: 0;
+}
+
+.dash-store-popover__footer {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    border-top: 1px solid #f1f5f9;
+    background: #f8fafc;
+}
+
+.dash-store-popover__action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+}
+
+.dash-store-popover__action:hover {
+    background: #e2e8f0;
+}
+
+.dash-store-popover__action--primary {
+    color: #2563eb;
+    font-weight: 600;
 }

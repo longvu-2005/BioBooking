@@ -219,11 +219,93 @@ const getBusinessTypes = async (_req, res, next) => {
     }
 };
 
+const listProfiles = async (req, res, next) => {
+    try {
+        const profiles = await profileService.listMyProfiles(req.user.id, req.user.role);
+
+        return res.status(200).json({
+            success: true,
+            message: "Lấy danh sách cửa hàng thành công.",
+            data: { profiles }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const getProfileById = async (req, res, next) => {
+    try {
+        const profile = await profileService.getProfileById(
+            req.user.id,
+            req.user.role,
+            req.params.profileId
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Lấy thông tin Profile thành công.",
+            data: { profile }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const updateProfileById = async (req, res, next) => {
+    try {
+        const validation = validateProfilePayload(req.body, { isCreate: false });
+        if (validation.error) {
+            return res.status(400).json({
+                success: false,
+                ...validation.error
+            });
+        }
+
+        const profile = await profileService.updateProfileById(
+            req.user.id,
+            req.user.role,
+            req.params.profileId,
+            validation.data
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Cập nhật thông tin cửa hàng thành công.",
+            data: { profile }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const updateProfileModulesById = async (req, res, next) => {
+    try {
+        const profile = await profileService.updateProfileModulesById(
+            req.user.id,
+            req.user.role,
+            req.params.profileId,
+            req.body || {}
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Cập nhật cấu hình loại hình và module thành công.",
+            data: { profile }
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
 module.exports = {
     createProfile,
+    listProfiles,
     getMyProfile,
+    getProfileById,
     updateMyProfile,
+    updateProfileById,
     updateMyBusinessModules,
+    updateProfileModulesById,
     getBusinessTypes,
     checkSlug
 };

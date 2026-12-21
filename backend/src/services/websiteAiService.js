@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 const { BUSINESS_TYPES, resolveEffectiveModules } = require("../config/businessModules");
 const {
     getMultiBusinessSchemaCapabilities,
@@ -33,27 +34,19 @@ const createHttpError = (statusCode, message, field = null, appCode = null) => {
     return error;
 };
 
-const loadOwnerAiContext = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được sử dụng AI Website Assistant.");
-    }
-
+const loadOwnerAiContext = async (pool, accountId, userRole, requestedProfileId = null) => {
     const schema = await getMultiBusinessSchemaCapabilities(pool);
-    const profRes = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query(`
-            SELECT
-                Id, ShopName, Bio${schema.hasBusinessType ? ", BusinessType" : ""}
-            FROM dbo.Profiles
-            WHERE AccountId = @AccountId
-        `);
+    const context = await resolveOwnerProfileContext(pool, accountId, userRole, requestedProfileId, {
+        hasBusinessType: schema.hasBusinessType,
+        includeDetails: true
+    });
 
-    if (profRes.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng. Vui lòng hoàn tất Onboarding.");
-    }
-
-    const profile = profRes.recordset[0];
+    const profile = {
+        Id: context.profileId,
+        ShopName: context.profile.shopName,
+        Bio: context.profile.bio,
+        BusinessType: context.profile.businessType
+    };
     const rawBt = schema.hasBusinessType
         ? String(profile.BusinessType || "").trim().toLowerCase()
         : "spa_salon";
@@ -84,7 +77,13 @@ const loadOwnerAiContext = async (pool, accountId, userRole) => {
     };
 };
 
-const generateWebsiteProposal = async (accountId, userRole, payload = {}, deps = {}) => {
+const generateWebsiteProposal = async (
+    accountId,
+    userRole,
+    payload = {},
+    deps = {},
+    requestedProfileId = null
+) => {
     const rawPageType = typeof payload.pageType === "string" ? payload.pageType.trim().toLowerCase() : "";
     if (!ALLOWED_PAGE_TYPES.includes(rawPageType)) {
         throw createHttpError(400, "pageType chỉ hỗ trợ 'bio' hoặc 'landing'.", "pageType");
@@ -130,7 +129,8 @@ const generateWebsiteProposal = async (accountId, userRole, payload = {}, deps =
     const { profile, businessType, enabledModules, site } = await loadOwnerAiContext(
         pool,
         accountId,
-        userRole
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
     );
 
     const { systemInstruction, userPrompt } = buildWebsiteGenerationPrompt({
@@ -207,7 +207,13 @@ const generateWebsiteProposal = async (accountId, userRole, payload = {}, deps =
     };
 };
 
-const chatEditWebsiteProposal = async (accountId, userRole, payload = {}, deps = {}) => {
+const chatEditWebsiteProposal = async (
+    accountId,
+    userRole,
+    payload = {},
+    deps = {},
+    requestedProfileId = null
+) => {
     const rawPageId = typeof payload.pageId === "string" ? payload.pageId.trim() : "";
     if (!UUID_REGEX.test(rawPageId)) {
         throw createHttpError(400, "pageId không hợp lệ.", "pageId");
@@ -229,7 +235,8 @@ const chatEditWebsiteProposal = async (accountId, userRole, payload = {}, deps =
     const { profile, businessType, enabledModules, site } = await loadOwnerAiContext(
         pool,
         accountId,
-        userRole
+        userRole,
+        requestedProfileId ?? deps?.profileId ?? null
     );
 
     if (!site) {

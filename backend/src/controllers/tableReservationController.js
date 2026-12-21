@@ -11,7 +11,8 @@ const listReservations = async (req, res, next) => {
                 search: req.query?.search,
                 page: req.query?.page,
                 limit: req.query?.limit
-            }
+            },
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: result });
     } catch (error) {
@@ -28,7 +29,8 @@ const getSchedule = async (req, res, next) => {
                 date: req.query?.date,
                 startDate: req.query?.startDate,
                 endDate: req.query?.endDate
-            }
+            },
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: schedule });
     } catch (error) {
@@ -41,7 +43,8 @@ const getReservationById = async (req, res, next) => {
         const reservation = await tableReservationService.getOwnerReservationById(
             req.user.id,
             req.user.role,
-            req.params.id
+            req.params.id,
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({ success: true, data: { reservation } });
     } catch (error) {
@@ -55,7 +58,8 @@ const confirmReservation = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body || {}
+            req.body || {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -73,7 +77,8 @@ const rejectReservation = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body || {}
+            req.body || {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -91,7 +96,8 @@ const cancelReservation = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body || {}
+            req.body || {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -109,7 +115,8 @@ const completeReservation = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body || {}
+            req.body || {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,
@@ -127,7 +134,8 @@ const noShowReservation = async (req, res, next) => {
             req.user.id,
             req.user.role,
             req.params.id,
-            req.body || {}
+            req.body || {},
+            req.requestedProfileId ?? null
         );
         return res.status(200).json({
             success: true,

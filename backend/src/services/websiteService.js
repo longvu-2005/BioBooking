@@ -1,4 +1,5 @@
 const { sql, getPool } = require("../config/database");
+const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
 const { validateWebsiteDocument, createDefaultDocument } = require("../website/documentValidator");
 const { TEMPLATE_CATEGORIES } = require("../website/templates/templateValidator");
 const { instantiateTemplateDocument } = require("../website/templates/templateInstantiator");
@@ -78,27 +79,23 @@ const formatTimeOnly = (value) => {
     return String(value).slice(0, 5);
 };
 
-const getOwnerProfile = async (pool, accountId, userRole) => {
-    if (userRole !== "owner") {
-        throw createHttpError(403, "Chỉ tài khoản chủ tiệm (owner) mới được quản lý website.");
-    }
-
-    const res = await pool
-        .request()
-        .input("AccountId", sql.UniqueIdentifier, accountId)
-        .query(`
-            SELECT
-                Id, Slug, ShopName, Bio, AvatarUrl,
-                Address, Phone, ZaloUrl, FacebookUrl, ThemeColor, IsPro
-            FROM dbo.Profiles
-            WHERE AccountId = @AccountId
-        `);
-
-    if (res.recordset.length === 0) {
-        throw createHttpError(404, "Chưa có Profile cửa hàng. Vui lòng hoàn tất Onboarding.");
-    }
-
-    return res.recordset[0];
+const getOwnerProfile = async (pool, accountId, userRole, requestedProfileId = null) => {
+    const context = await resolveOwnerProfileContext(pool, accountId, userRole, requestedProfileId, {
+        includeDetails: true
+    });
+    return {
+        Id: context.profileId,
+        Slug: context.profile.slug,
+        ShopName: context.profile.shopName,
+        Bio: context.profile.bio,
+        AvatarUrl: context.profile.avatarUrl,
+        Address: context.profile.address,
+        Phone: context.profile.phone,
+        ZaloUrl: context.profile.zaloUrl,
+        FacebookUrl: context.profile.facebookUrl,
+        ThemeColor: context.profile.themeColor,
+        IsPro: context.profile.isPro
+    };
 };
 
 const getSiteByProfileId = async (pool, profileId) => {
@@ -146,9 +143,9 @@ const formatPageDetail = (row) => ({
     publishedJson: safeJsonParse(row.PublishedJson, null)
 });
 
-const getMySite = async (accountId, userRole) => {
+const getMySite = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -158,9 +155,9 @@ const getMySite = async (accountId, userRole) => {
     return formatSite(site);
 };
 
-const createMySite = async (accountId, userRole, payload = {}) => {
+const createMySite = async (accountId, userRole, payload = {}, requestedProfileId = null) => {
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
 
     const existing = await getSiteByProfileId(pool, profile.Id);
     if (existing) {
@@ -205,9 +202,9 @@ const createMySite = async (accountId, userRole, payload = {}) => {
     }
 };
 
-const listMyPages = async (accountId, userRole) => {
+const listMyPages = async (accountId, userRole, requestedProfileId = null) => {
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -303,7 +300,7 @@ const insertWebsitePage = async (pool, siteId, { pageType, trimmedName, normaliz
     }
 };
 
-const createPage = async (accountId, userRole, payload = {}) => {
+const createPage = async (accountId, userRole, payload = {}, requestedProfileId = null) => {
     const normalized = validateAndNormalizePageInput(payload);
     const { draftJson } = payload;
 
@@ -315,7 +312,7 @@ const createPage = async (accountId, userRole, payload = {}) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -411,7 +408,7 @@ const getTemplatePreview = (templateId) => {
     };
 };
 
-const createPageFromTemplate = async (accountId, userRole, payload = {}) => {
+const createPageFromTemplate = async (accountId, userRole, payload = {}, requestedProfileId = null) => {
     const { siteId, templateId } = payload;
 
     if (typeof templateId !== "string" || !templateId.trim()) {
@@ -451,7 +448,7 @@ const createPageFromTemplate = async (accountId, userRole, payload = {}) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -470,13 +467,13 @@ const createPageFromTemplate = async (accountId, userRole, payload = {}) => {
     });
 };
 
-const getPageById = async (accountId, userRole, pageId) => {
+const getPageById = async (accountId, userRole, pageId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -508,7 +505,7 @@ const getPageById = async (accountId, userRole, pageId) => {
     };
 };
 
-const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
+const savePageDraft = async (accountId, userRole, pageId, payload = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -519,7 +516,7 @@ const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -619,13 +616,13 @@ const savePageDraft = async (accountId, userRole, pageId, payload = {}) => {
     }
 };
 
-const getPagePreview = async (accountId, userRole, pageId) => {
+const getPagePreview = async (accountId, userRole, pageId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -709,7 +706,7 @@ const getPagePreview = async (accountId, userRole, pageId) => {
     };
 };
 
-const publishPage = async (accountId, userRole, pageId, payload = {}) => {
+const publishPage = async (accountId, userRole, pageId, payload = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -732,7 +729,7 @@ const publishPage = async (accountId, userRole, pageId, payload = {}) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -906,7 +903,7 @@ const publishPage = async (accountId, userRole, pageId, payload = {}) => {
     }
 };
 
-const unpublishPage = async (accountId, userRole, pageId, payload = {}) => {
+const unpublishPage = async (accountId, userRole, pageId, payload = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -923,7 +920,7 @@ const unpublishPage = async (accountId, userRole, pageId, payload = {}) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -1069,7 +1066,7 @@ const parseStrictPositiveInt = (rawVal, defaultVal, { min = 1, max = Number.MAX_
     return num;
 };
 
-const listPageVersions = async (accountId, userRole, pageId, query = {}) => {
+const listPageVersions = async (accountId, userRole, pageId, query = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -1079,7 +1076,7 @@ const listPageVersions = async (accountId, userRole, pageId, query = {}) => {
     const offset = (page - 1) * limit;
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -1140,7 +1137,7 @@ const listPageVersions = async (accountId, userRole, pageId, query = {}) => {
     };
 };
 
-const getPageVersionById = async (accountId, userRole, pageId, versionId) => {
+const getPageVersionById = async (accountId, userRole, pageId, versionId, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -1149,7 +1146,7 @@ const getPageVersionById = async (accountId, userRole, pageId, versionId) => {
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
@@ -1190,7 +1187,7 @@ const getPageVersionById = async (accountId, userRole, pageId, versionId) => {
     };
 };
 
-const restorePageVersion = async (accountId, userRole, pageId, versionId, payload = {}) => {
+const restorePageVersion = async (accountId, userRole, pageId, versionId, payload = {}, requestedProfileId = null) => {
     if (!UUID_REGEX.test(String(pageId || ""))) {
         throw createHttpError(400, "ID trang không hợp lệ.");
     }
@@ -1204,7 +1201,7 @@ const restorePageVersion = async (accountId, userRole, pageId, versionId, payloa
     }
 
     const pool = await getPool();
-    const profile = await getOwnerProfile(pool, accountId, userRole);
+    const profile = await getOwnerProfile(pool, accountId, userRole, requestedProfileId);
     const site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
