@@ -190,3 +190,13 @@
 - **Group 21.4 – Public Bio Visual Polish & Real Browser Verification:** COMPLETED (`docs/PHASE_21_GROUP_4_PUBLIC_BIO_BROWSER_VERIFICATION_REPORT.md`).
   - Applied responsive 2-column tablet/desktop menu grid (`>= 640px`), `overflow-x: hidden` / `overflow-wrap: anywhere`, mobile touch targets, `:focus-visible` keyboard outlines, skeleton shimmer, and `prefers-reduced-motion` support in `PublicBioPage.css` and `PublicBioPage.jsx`.
   - Executed Real Browser Verification on dedicated Chrome QA (`127.0.0.1:9222`) against `http://localhost:5173/public/ho-vu` (`spa_salon` live DB record): Brand Hero, Avatar, Service selection, Booking form, Weekly Hours, Keyboard `Tab`, `1440x900` & `375x812` screenshots, and 0 JS console errors PASS (`restaurant`/`cafe` live DB records not present locally, covered by `phase21-group3-public-bio.test.mjs` 7/7 PASS).
+
+## Phase 22 – Bio Content & Presentation
+- **Group 22.1 – Bio Content & Presentation Audit (COMPLETED):** Audited Profile fields, Avatar/Service/Gallery asset flows, Legacy Bio fallback, and `personal_brand` support.
+- **Group 22.2 – Database & Backend Bio Content Foundation (COMPLETED):**
+  - Reconciled `BioBookingDB` vs migration scripts (`docs/PHASE_22_GROUP_2_DATABASE_RECONCILIATION.md`) and authored idempotent migration + rollback scripts (`database/scripts/phase-22-group2-bio-content-foundation.sql` & `.rollback.sql`; intentionally not auto-run on live DB).
+  - Added `personal_brand` business type to backend & frontend `businessModules.js`.
+  - Extended `Profiles` APIs with `coverImageUrl`, `publicEmail`, `instagramUrl`, `tiktokUrl`, `websiteUrl`, and per-store asset ownership verification (`assetReferenceHelper.js`).
+  - Integrated `WebsiteAssets` + `StorageAdapter` across Profile Avatar/Cover, Services `imageUrl`, and Gallery (auto-creating `WebsiteSites` on upload, public serving, and `409 ASSET_IN_USE` delete protection).
+  - Implemented `/api/gallery` CRUD & reorder endpoints with Multi-Store `ProfileId` isolation and extended `GET /api/public/:slug` with `coverImageUrl`, `publicEmail`, social/website links, and `gallery[]`.
+  - Verified with `test-phase22-group2-bio-foundation.mjs` and Phase 18/20/21 regression suites (all PASS).

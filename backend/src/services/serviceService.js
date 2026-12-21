@@ -1,5 +1,6 @@
 const { sql, getPool } = require("../config/database");
 const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
+const { verifyImageUrlOwnership } = require("../website/assets/assetReferenceHelper");
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -107,6 +108,10 @@ const getServiceById = async (accountId, userRole, serviceId, requestedProfileId
 const createService = async (accountId, userRole, payload, requestedProfileId = null) => {
     const pool = await getPool();
     const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
+    const normalizedImageUrl = normalizeOptionalString(payload.imageUrl);
+    if (normalizedImageUrl) {
+        await verifyImageUrlOwnership(pool, profileId, normalizedImageUrl, "imageUrl");
+    }
 
     const result = await pool
         .request()
@@ -139,6 +144,10 @@ const updateService = async (accountId, userRole, serviceId, payload, requestedP
     assertValidUuid(serviceId);
     const pool = await getPool();
     const profileId = await getOwnerProfileId(pool, accountId, userRole, requestedProfileId);
+    const normalizedImageUrl = normalizeOptionalString(payload.imageUrl);
+    if (normalizedImageUrl) {
+        await verifyImageUrlOwnership(pool, profileId, normalizedImageUrl, "imageUrl");
+    }
 
     const result = await pool
         .request()

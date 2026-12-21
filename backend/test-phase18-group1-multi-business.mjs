@@ -311,7 +311,7 @@ try {
         assert.equal(catalogRes.status, 200);
         assert.deepEqual(
             catalogRes.body.data.businessTypes.map((b) => b.key),
-            ["spa_salon", "restaurant", "cafe"]
+            ["spa_salon", "restaurant", "cafe", "personal_brand"]
         );
     });
 

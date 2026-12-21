@@ -1,11 +1,22 @@
 const profileService = require("../services/profileService");
+const { isSafeImageUrl } = require("../website/assets/assetReferenceHelper");
 const {
     DEFAULT_BUSINESS_TYPE,
     validateBusinessTypeAndModules
 } = require("../config/businessModules");
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_THEME_COLORS = ["pink", "purple", "blue", "green", "orange"];
+
+const isValidHttpUrl = (value) => {
+    try {
+        const parsed = new URL(String(value || "").trim());
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+        return false;
+    }
+};
 
 const validateOptionalLength = (value, maxLength, fieldName, label) => {
     if (value === undefined || value === null || value === "") {
@@ -26,10 +37,15 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
         slug,
         bio,
         avatarUrl,
+        coverImageUrl,
         address,
         phone,
+        publicEmail,
         zaloUrl,
         facebookUrl,
+        instagramUrl,
+        tiktokUrl,
+        websiteUrl,
         themeColor,
         businessType,
         enabledModules
@@ -60,16 +76,63 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
     const optionalChecks = [
         validateOptionalLength(bio, 1000, "bio", "Giới thiệu"),
         validateOptionalLength(avatarUrl, 500, "avatarUrl", "Ảnh đại diện"),
+        validateOptionalLength(coverImageUrl, 500, "coverImageUrl", "Ảnh bìa"),
         validateOptionalLength(address, 500, "address", "Địa chỉ"),
         validateOptionalLength(phone, 20, "phone", "Số điện thoại"),
+        validateOptionalLength(publicEmail, 255, "publicEmail", "Email công khai"),
         validateOptionalLength(zaloUrl, 500, "zaloUrl", "Zalo URL"),
         validateOptionalLength(facebookUrl, 500, "facebookUrl", "Facebook URL"),
+        validateOptionalLength(instagramUrl, 500, "instagramUrl", "Instagram URL"),
+        validateOptionalLength(tiktokUrl, 500, "tiktokUrl", "TikTok URL"),
+        validateOptionalLength(websiteUrl, 500, "websiteUrl", "Website URL"),
         validateOptionalLength(themeColor, 30, "themeColor", "Màu chủ đề")
     ];
 
     const firstOptionalError = optionalChecks.find(Boolean);
     if (firstOptionalError) {
         return { error: firstOptionalError };
+    }
+
+    if (typeof avatarUrl === "string" && avatarUrl.trim() && !isSafeImageUrl(avatarUrl)) {
+        return {
+            error: {
+                field: "avatarUrl",
+                message: "Ảnh đại diện phải là đường dẫn http/https hoặc ảnh từ Asset Library."
+            }
+        };
+    }
+
+    if (typeof coverImageUrl === "string" && coverImageUrl.trim() && !isSafeImageUrl(coverImageUrl)) {
+        return {
+            error: {
+                field: "coverImageUrl",
+                message: "Ảnh bìa phải là đường dẫn http/https hoặc ảnh từ Asset Library."
+            }
+        };
+    }
+
+    if (typeof publicEmail === "string" && publicEmail.trim() && !EMAIL_REGEX.test(publicEmail.trim())) {
+        return {
+            error: {
+                field: "publicEmail",
+                message: "Email công khai không đúng định dạng."
+            }
+        };
+    }
+
+    for (const [val, field, label] of [
+        [instagramUrl, "instagramUrl", "Instagram URL"],
+        [tiktokUrl, "tiktokUrl", "TikTok URL"],
+        [websiteUrl, "websiteUrl", "Website URL"]
+    ]) {
+        if (typeof val === "string" && val.trim() && !isValidHttpUrl(val)) {
+            return {
+                error: {
+                    field,
+                    message: `${label} phải là đường dẫn http:// hoặc https:// hợp lệ.`
+                }
+            };
+        }
     }
 
     const normalizedTheme = typeof themeColor === "string" && themeColor.trim()
@@ -107,10 +170,15 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
             slug: normalizedSlug,
             bio,
             avatarUrl,
+            coverImageUrl,
             address,
             phone,
+            publicEmail,
             zaloUrl,
             facebookUrl,
+            instagramUrl,
+            tiktokUrl,
+            websiteUrl,
             themeColor: normalizedTheme,
             businessType: resolvedBusinessType,
             enabledModules: resolvedEnabledModules

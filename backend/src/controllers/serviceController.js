@@ -1,3 +1,4 @@
+const { isSafeImageUrl } = require("../website/assets/assetReferenceHelper");
 const serviceService = require("../services/serviceService");
 
 const isValidHttpUrl = (value) => {
@@ -45,8 +46,8 @@ const validateServicePayload = (body) => {
     }
 
     if (imageUrl !== undefined && imageUrl !== null && imageUrl !== "") {
-        if (typeof imageUrl !== "string" || imageUrl.trim().length > 500 || !isValidHttpUrl(imageUrl.trim())) {
-            return { error: { field: "imageUrl", message: "Image URL phải là đường dẫn http/https hợp lệ (tối đa 500 ký tự)." } };
+        if (typeof imageUrl !== "string" || imageUrl.trim().length > 500 || !isSafeImageUrl(imageUrl)) {
+            return { error: { field: "imageUrl", message: "Image URL phải là đường dẫn http/https hoặc ảnh từ Asset Library hợp lệ (tối đa 500 ký tự)." } };
         }
     }
 

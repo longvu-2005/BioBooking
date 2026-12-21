@@ -28,12 +28,14 @@ const findActiveProfileBySlug = async (pool, rawSlug) => {
         throw createHttpError(404, "Không tìm thấy trang Bio.");
     }
 
+    const schema = await getMultiBusinessSchemaCapabilities(pool);
     const result = await pool
         .request()
         .input("Slug", sql.VarChar(100), normalizedSlug)
         .query(`
             SELECT
                 p.Id, p.Slug, p.ShopName, p.Bio, p.AvatarUrl,
+                ${schema.hasCoreBioExtensions ? "p.CoverImageUrl, p.PublicEmail, p.InstagramUrl, p.TikTokUrl, p.WebsiteUrl," : ""}
                 p.Address, p.Phone, p.ZaloUrl, p.FacebookUrl, p.ThemeColor, p.IsPro
             FROM dbo.Profiles p
             INNER JOIN dbo.Accounts a ON p.AccountId = a.Id
@@ -173,16 +175,47 @@ const loadPublicReservationOptionsData = async (pool, profileId) => {
     return { settings, areas };
 };
 
+const loadPublicGalleryData = async (pool, profileId, schema = null) => {
+    const resolvedSchema = schema || (await getMultiBusinessSchemaCapabilities(pool));
+    if (!resolvedSchema.hasGalleryTable) {
+        return [];
+    }
+    try {
+        const res = await pool
+            .request()
+            .input("ProfileId", sql.UniqueIdentifier, profileId)
+            .query(`
+                SELECT Id, AssetId, ImageUrl, Caption, DisplayOrder
+                FROM dbo.ProfileGalleryItems
+                WHERE ProfileId = @ProfileId AND IsActive = 1
+                ORDER BY DisplayOrder ASC, CreatedAt ASC
+            `);
+
+        return res.recordset.map((item) => ({
+            id: item.Id,
+            assetId: item.AssetId ?? null,
+            imageUrl: item.ImageUrl,
+            caption: item.Caption ?? null,
+            displayOrder: Number(item.DisplayOrder ?? 0)
+        }));
+    } catch (error) {
+        if (error?.number === 208) {
+            return [];
+        }
+        throw error;
+    }
+};
+
 const getPublicBioBySlug = async (rawSlug) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
-    const { businessType, enabledModules } = await resolvePublicBusinessContext(pool, p);
+    const { businessType, enabledModules, schema } = await resolvePublicBusinessContext(pool, p);
 
     const hasServiceBooking = enabledModules.includes("service_booking");
     const hasMenuCatalog = enabledModules.includes("menu_catalog");
     const hasTableReservation = enabledModules.includes("table_reservation");
 
-    const [servicesRes, availRes, menuData, reservationOptions] = await Promise.all([
+    const [servicesRes, availRes, menuData, reservationOptions, gallery] = await Promise.all([
         hasServiceBooking
             ? pool
                 .request()
@@ -204,7 +237,8 @@ const getPublicBioBySlug = async (rawSlug) => {
                 ORDER BY DayOfWeek ASC
             `),
         hasMenuCatalog ? loadPublicMenuData(pool, p.Id) : Promise.resolve(null),
-        hasTableReservation ? loadPublicReservationOptionsData(pool, p.Id) : Promise.resolve(null)
+        hasTableReservation ? loadPublicReservationOptionsData(pool, p.Id) : Promise.resolve(null),
+        loadPublicGalleryData(pool, p.Id, schema)
     ]);
 
     return {
@@ -227,7 +261,8 @@ const getPublicBioBySlug = async (rawSlug) => {
             isDayOff: Boolean(a.IsDayOff)
         })),
         menu: menuData,
-        reservationOptions
+        reservationOptions,
+        gallery
     };
 };
 
@@ -266,10 +301,15 @@ const formatPublicProfile = (p, businessType = undefined, enabledModules = undef
     shopName: p.ShopName,
     bio: p.Bio ?? null,
     avatarUrl: p.AvatarUrl ?? null,
+    coverImageUrl: p.CoverImageUrl ?? null,
     address: p.Address ?? null,
     phone: p.Phone ?? null,
+    publicEmail: p.PublicEmail ?? null,
     zaloUrl: p.ZaloUrl ?? null,
     facebookUrl: p.FacebookUrl ?? null,
+    instagramUrl: p.InstagramUrl ?? null,
+    tiktokUrl: p.TikTokUrl ?? null,
+    websiteUrl: p.WebsiteUrl ?? null,
     themeColor: p.ThemeColor,
     isPro: Boolean(p.IsPro),
     ...(businessType !== undefined ? { businessType } : {}),
@@ -435,7 +475,7 @@ const getPublicPublishedPageBySlug = async (rawSlug, rawPageSlug) => {
 const getPublicMenuBySlug = async (rawSlug) => {
     const pool = await getPool();
     const p = await findActiveProfileBySlug(pool, rawSlug);
-    const { businessType, enabledModules } = await resolvePublicBusinessContext(pool, p);
+    const { businessType, enabledModules, schema } = await resolvePublicBusinessContext(pool, p);
 
     if (!enabledModules.includes("menu_catalog")) {
         throw createHttpError(404, "Cửa hàng chưa kích hoạt thực đơn công khai.");

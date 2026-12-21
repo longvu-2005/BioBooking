@@ -42,6 +42,13 @@ const BUSINESS_TYPES = Object.freeze({
         description: "Quản lý thực đơn đồ uống và đặt chỗ.",
         supportedModules: Object.freeze(["menu_catalog", "table_reservation"]),
         defaultModules: Object.freeze(["menu_catalog", "table_reservation"])
+    }),
+    personal_brand: Object.freeze({
+        key: "personal_brand",
+        label: "Thương hiệu cá nhân",
+        description: "Giới thiệu thương hiệu cá nhân, portfolio, liên kết và dịch vụ tư vấn.",
+        supportedModules: Object.freeze(["service_booking"]),
+        defaultModules: Object.freeze(["service_booking"])
     })
 });
 

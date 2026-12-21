@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { sql, getPool } = require("../config/database");
 const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
+const { ensureWebsiteSiteForProfile } = require("../website/assets/assetReferenceHelper");
 const { getStorageAdapter } = require("../website/storage");
 const { validateUploadedImageFile } = require("../website/assets/assetValidation");
 const { isAssetReferencedInDocuments, extractReferencedAssetIds, normalizeUuid } = require("../website/assets/assetReferenceScanner");
@@ -62,10 +63,10 @@ async function uploadAsset(accountId, userRole, uploadedFile, deps = {}, request
         userRole,
         requestedProfileId ?? deps?.profileId ?? null
     );
-    const site = await getSiteByProfileId(pool, profile.Id);
+    let site = await getSiteByProfileId(pool, profile.Id);
 
     if (!site) {
-        throw createHttpError(404, "Website Site chưa được khởi tạo.");
+        site = await ensureWebsiteSiteForProfile(pool, profile.Id, profile.ShopName);
     }
 
     const validated = validateUploadedImageFile(uploadedFile);
@@ -355,6 +356,71 @@ async function getPublicAssetFile(assetId, deps = {}) {
     }
 
     if (!isAllowedPublic) {
+        const publicAssetPath = `/api/public/assets/${String(assetId).toLowerCase()}`;
+        const profSvcRes = await pool
+            .request()
+            .input("SiteId", sql.UniqueIdentifier, assetRow.SiteId)
+            .input("AssetUrl", sql.NVarChar(500), publicAssetPath)
+            .query(`
+                SELECT
+                    CASE WHEN EXISTS (
+                        SELECT TOP 1 1
+                        FROM dbo.Profiles p
+                        INNER JOIN dbo.Accounts a ON a.Id = p.AccountId
+                        INNER JOIN dbo.WebsiteSites s ON s.ProfileId = p.Id
+                        WHERE s.Id = @SiteId
+                          AND a.IsActive = 1
+                          AND LOWER(p.AvatarUrl) = @AssetUrl
+                    ) THEN 1 ELSE 0 END AS UsedInAvatar,
+                    CASE WHEN COL_LENGTH(N'dbo.Profiles', N'CoverImageUrl') IS NOT NULL THEN 1 ELSE 0 END AS HasCover,
+                    CASE WHEN EXISTS (
+                        SELECT TOP 1 1
+                        FROM dbo.Services sv
+                        INNER JOIN dbo.WebsiteSites s ON s.ProfileId = sv.ProfileId
+                        WHERE s.Id = @SiteId
+                          AND sv.IsActive = 1
+                          AND LOWER(sv.ImageUrl) = @AssetUrl
+                    ) THEN 1 ELSE 0 END AS UsedInServices,
+                    CASE WHEN OBJECT_ID(N'dbo.ProfileGalleryItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasGallery
+            `);
+        const flags = profSvcRes.recordset[0] || {};
+        if (flags.UsedInAvatar || flags.UsedInServices) {
+            isAllowedPublic = true;
+        }
+        if (!isAllowedPublic && flags.HasCover) {
+            const coverRes = await pool
+                .request()
+                .input("SiteId", sql.UniqueIdentifier, assetRow.SiteId)
+                .input("AssetUrl", sql.NVarChar(500), publicAssetPath)
+                .query(`
+                    SELECT TOP 1 1 AS Found
+                    FROM dbo.Profiles p
+                    INNER JOIN dbo.Accounts a ON a.Id = p.AccountId
+                    INNER JOIN dbo.WebsiteSites s ON s.ProfileId = p.Id
+                    WHERE s.Id = @SiteId
+                      AND a.IsActive = 1
+                      AND LOWER(p.CoverImageUrl) = @AssetUrl
+                `);
+            isAllowedPublic = coverRes.recordset.length > 0;
+        }
+        if (!isAllowedPublic && flags.HasGallery) {
+            const galRes = await pool
+                .request()
+                .input("SiteId", sql.UniqueIdentifier, assetRow.SiteId)
+                .input("AssetId", sql.UniqueIdentifier, assetId)
+                .query(`
+                    SELECT TOP 1 1 AS Found
+                    FROM dbo.ProfileGalleryItems g
+                    INNER JOIN dbo.WebsiteSites s ON s.ProfileId = g.ProfileId
+                    WHERE s.Id = @SiteId
+                      AND g.AssetId = @AssetId
+                      AND g.IsActive = 1
+                `);
+            isAllowedPublic = galRes.recordset.length > 0;
+        }
+    }
+
+    if (!isAllowedPublic) {
         throw createHttpError(404, "Tài nguyên ảnh chưa được xuất bản.");
     }
 
@@ -457,6 +523,63 @@ async function deleteAsset(accountId, userRole, assetId, deps = {}, requestedPro
                 throw createHttpError(
                     409,
                     "Ảnh đang được sử dụng trong Thực đơn và không thể xóa.",
+                    null,
+                    "ASSET_IN_USE"
+                );
+            }
+        }
+
+        const publicAssetPath = `/api/public/assets/${String(assetId).toLowerCase()}`;
+        const bioRefRes = await getRequest()
+            .input("ProfileId", sql.UniqueIdentifier, profile.Id)
+            .input("AssetUrl", sql.NVarChar(500), publicAssetPath)
+            .query(`
+                SELECT
+                    CASE WHEN EXISTS (
+                        SELECT TOP 1 1 FROM dbo.Profiles WHERE Id = @ProfileId AND LOWER(AvatarUrl) = @AssetUrl
+                    ) THEN 1 ELSE 0 END AS UsedInAvatar,
+                    CASE WHEN EXISTS (
+                        SELECT TOP 1 1 FROM dbo.Services WHERE ProfileId = @ProfileId AND LOWER(ImageUrl) = @AssetUrl
+                    ) THEN 1 ELSE 0 END AS UsedInService,
+                    CASE WHEN COL_LENGTH(N'dbo.Profiles', N'CoverImageUrl') IS NOT NULL THEN 1 ELSE 0 END AS HasCover,
+                    CASE WHEN OBJECT_ID(N'dbo.ProfileGalleryItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasGallery
+            `);
+        const bioFlags = bioRefRes.recordset[0] || {};
+        if (bioFlags.UsedInAvatar || bioFlags.UsedInService) {
+            throw createHttpError(
+                409,
+                "Ảnh đang được sử dụng cho Hồ sơ cửa hàng hoặc Dịch vụ và không thể xóa.",
+                null,
+                "ASSET_IN_USE"
+            );
+        }
+        if (bioFlags.HasCover) {
+            const coverRef = await getRequest()
+                .input("ProfileId", sql.UniqueIdentifier, profile.Id)
+                .input("AssetUrl", sql.NVarChar(500), publicAssetPath)
+                .query("SELECT TOP 1 1 AS Found FROM dbo.Profiles WHERE Id = @ProfileId AND LOWER(CoverImageUrl) = @AssetUrl");
+            if (coverRef.recordset.length > 0) {
+                throw createHttpError(
+                    409,
+                    "Ảnh đang được sử dụng làm ảnh bìa (Cover) và không thể xóa.",
+                    null,
+                    "ASSET_IN_USE"
+                );
+            }
+        }
+        if (bioFlags.HasGallery) {
+            const galRef = await getRequest()
+                .input("ProfileId", sql.UniqueIdentifier, profile.Id)
+                .input("AssetId", sql.UniqueIdentifier, assetId)
+                .query(`
+                    SELECT TOP 1 1 AS Found
+                    FROM dbo.ProfileGalleryItems ${transaction ? "WITH (HOLDLOCK)" : ""}
+                    WHERE ProfileId = @ProfileId AND AssetId = @AssetId
+                `);
+            if (galRef.recordset.length > 0) {
+                throw createHttpError(
+                    409,
+                    "Ảnh đang được sử dụng trong Thư viện ảnh (Gallery) và không thể xóa.",
                     null,
                     "ASSET_IN_USE"
                 );

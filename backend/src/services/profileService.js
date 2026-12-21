@@ -1,5 +1,6 @@
 const { sql, getPool } = require("../config/database");
 const { resolveOwnerProfileContext } = require("../utils/profileContextResolver");
+const { verifyImageUrlOwnership } = require("../website/assets/assetReferenceHelper");
 const {
     DEFAULT_BUSINESS_TYPE,
     VALID_MODULE_KEYS,
@@ -34,10 +35,15 @@ const formatProfileResponse = (profile, moduleRows = null) => {
         shopName: profile.ShopName,
         bio: profile.Bio ?? null,
         avatarUrl: profile.AvatarUrl ?? null,
+        coverImageUrl: profile.CoverImageUrl ?? null,
         address: profile.Address ?? null,
         phone: profile.Phone ?? null,
+        publicEmail: profile.PublicEmail ?? null,
         zaloUrl: profile.ZaloUrl ?? null,
         facebookUrl: profile.FacebookUrl ?? null,
+        instagramUrl: profile.InstagramUrl ?? null,
+        tiktokUrl: profile.TikTokUrl ?? null,
+        websiteUrl: profile.WebsiteUrl ?? null,
         themeColor: profile.ThemeColor,
         isPro: Boolean(profile.IsPro),
         businessType,
@@ -51,12 +57,16 @@ const getMultiBusinessSchemaCapabilities = async (runner) => {
     const res = await req.query(`
         SELECT
             CASE WHEN COL_LENGTH(N'dbo.Profiles', N'BusinessType') IS NOT NULL THEN 1 ELSE 0 END AS HasBusinessType,
-            CASE WHEN OBJECT_ID(N'dbo.ProfileModules', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasProfileModules
+            CASE WHEN OBJECT_ID(N'dbo.ProfileModules', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasProfileModules,
+            CASE WHEN COL_LENGTH(N'dbo.Profiles', N'CoverImageUrl') IS NOT NULL THEN 1 ELSE 0 END AS HasCoreBioExtensions,
+            CASE WHEN OBJECT_ID(N'dbo.ProfileGalleryItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasGalleryTable
     `);
     const row = res.recordset[0] || {};
     return {
         hasBusinessType: Boolean(row.HasBusinessType),
-        hasProfileModules: Boolean(row.HasProfileModules)
+        hasProfileModules: Boolean(row.HasProfileModules),
+        hasCoreBioExtensions: Boolean(row.HasCoreBioExtensions),
+        hasGalleryTable: Boolean(row.HasGalleryTable)
     };
 };
 
@@ -274,13 +284,46 @@ const createProfile = async (accountId, userRole, payload) => {
             insertVals.push("@BusinessType");
             outputCols.push("INSERTED.BusinessType");
         }
+        const coverImageUrl = normalizeOptionalString(payload.coverImageUrl);
+        const publicEmail = normalizeOptionalString(payload.publicEmail);
+        const instagramUrl = normalizeOptionalString(payload.instagramUrl);
+        const tiktokUrl = normalizeOptionalString(payload.tiktokUrl);
+        const websiteUrl = normalizeOptionalString(payload.websiteUrl);
+        const avatarUrl = normalizeOptionalString(payload.avatarUrl);
+
+        await verifyImageUrlOwnership(pool, null, avatarUrl, "avatarUrl");
+        await verifyImageUrlOwnership(pool, null, coverImageUrl, "coverImageUrl");
+
+        if (
+            !schema.hasCoreBioExtensions &&
+            (coverImageUrl || publicEmail || instagramUrl || tiktokUrl || websiteUrl)
+        ) {
+            throw createHttpError(
+                503,
+                "Cơ sở dữ liệu chưa chạy migration Phase 22 Group 2 cho thông tin Bio mở rộng.",
+                "coverImageUrl",
+                "SERVICE_UNAVAILABLE"
+            );
+        }
+
+        if (schema.hasCoreBioExtensions) {
+            insertCols.push("CoverImageUrl", "PublicEmail", "InstagramUrl", "TikTokUrl", "WebsiteUrl");
+            insertVals.push("@CoverImageUrl", "@PublicEmail", "@InstagramUrl", "@TikTokUrl", "@WebsiteUrl");
+            outputCols.push(
+                "INSERTED.CoverImageUrl",
+                "INSERTED.PublicEmail",
+                "INSERTED.InstagramUrl",
+                "INSERTED.TikTokUrl",
+                "INSERTED.WebsiteUrl"
+            );
+        }
 
         const insertReq = getRequest()
             .input("AccountId", sql.UniqueIdentifier, accountId)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("ShopName", sql.NVarChar(200), trimmedShopName)
             .input("Bio", sql.NVarChar(1000), normalizeOptionalString(payload.bio))
-            .input("AvatarUrl", sql.NVarChar(500), normalizeOptionalString(payload.avatarUrl))
+            .input("AvatarUrl", sql.NVarChar(500), avatarUrl)
             .input("Address", sql.NVarChar(500), normalizeOptionalString(payload.address))
             .input("Phone", sql.VarChar(20), normalizeOptionalString(payload.phone))
             .input("ZaloUrl", sql.NVarChar(500), normalizeOptionalString(payload.zaloUrl))
@@ -289,6 +332,14 @@ const createProfile = async (accountId, userRole, payload) => {
 
         if (schema.hasBusinessType) {
             insertReq.input("BusinessType", sql.VarChar(30), btCheck.businessType);
+        }
+        if (schema.hasCoreBioExtensions) {
+            insertReq
+                .input("CoverImageUrl", sql.NVarChar(500), coverImageUrl)
+                .input("PublicEmail", sql.NVarChar(255), publicEmail)
+                .input("InstagramUrl", sql.NVarChar(500), instagramUrl)
+                .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
+                .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
         }
 
         const insertResult = await insertReq.query(`
@@ -345,6 +396,7 @@ const getMyProfile = async (accountId) => {
                 ThemeColor,
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
+                ${schema.hasCoreBioExtensions ? "CoverImageUrl, PublicEmail, InstagramUrl, TikTokUrl, WebsiteUrl," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId
@@ -438,12 +490,34 @@ const updateMyProfile = async (accountId, userRole, payload) => {
             txBegun = true;
         }
 
+        const avatarUrl = normalizeOptionalString(payload.avatarUrl);
+        const coverImageUrl = normalizeOptionalString(payload.coverImageUrl);
+        const publicEmail = normalizeOptionalString(payload.publicEmail);
+        const instagramUrl = normalizeOptionalString(payload.instagramUrl);
+        const tiktokUrl = normalizeOptionalString(payload.tiktokUrl);
+        const websiteUrl = normalizeOptionalString(payload.websiteUrl);
+
+        await verifyImageUrlOwnership(pool, existingAccountProfile.recordset[0].Id, avatarUrl, "avatarUrl");
+        await verifyImageUrlOwnership(pool, existingAccountProfile.recordset[0].Id, coverImageUrl, "coverImageUrl");
+
+        if (
+            !schema.hasCoreBioExtensions &&
+            (coverImageUrl || publicEmail || instagramUrl || tiktokUrl || websiteUrl)
+        ) {
+            throw createHttpError(
+                503,
+                "Cơ sở dữ liệu chưa chạy migration Phase 22 Group 2 cho thông tin Bio mở rộng.",
+                "coverImageUrl",
+                "SERVICE_UNAVAILABLE"
+            );
+        }
+
         const updateReq = getRequest()
             .input("AccountId", sql.UniqueIdentifier, accountId)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("ShopName", sql.NVarChar(200), trimmedShopName)
             .input("Bio", sql.NVarChar(1000), normalizeOptionalString(payload.bio))
-            .input("AvatarUrl", sql.NVarChar(500), normalizeOptionalString(payload.avatarUrl))
+            .input("AvatarUrl", sql.NVarChar(500), avatarUrl)
             .input("Address", sql.NVarChar(500), normalizeOptionalString(payload.address))
             .input("Phone", sql.VarChar(20), normalizeOptionalString(payload.phone))
             .input("ZaloUrl", sql.NVarChar(500), normalizeOptionalString(payload.zaloUrl))
@@ -452,6 +526,14 @@ const updateMyProfile = async (accountId, userRole, payload) => {
 
         if (schema.hasBusinessType) {
             updateReq.input("BusinessType", sql.VarChar(30), nextBusinessType);
+        }
+        if (schema.hasCoreBioExtensions) {
+            updateReq
+                .input("CoverImageUrl", sql.NVarChar(500), coverImageUrl)
+                .input("PublicEmail", sql.NVarChar(255), publicEmail)
+                .input("InstagramUrl", sql.NVarChar(500), instagramUrl)
+                .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
+                .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
         }
 
         const updateResult = await updateReq.query(`
@@ -467,6 +549,7 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     FacebookUrl = @FacebookUrl,
                     ThemeColor = @ThemeColor
                     ${schema.hasBusinessType ? ", BusinessType = @BusinessType" : ""}
+                    ${schema.hasCoreBioExtensions ? ", CoverImageUrl = @CoverImageUrl, PublicEmail = @PublicEmail, InstagramUrl = @InstagramUrl, TikTokUrl = @TikTokUrl, WebsiteUrl = @WebsiteUrl" : ""}
                 OUTPUT
                     INSERTED.Id,
                     INSERTED.AccountId,
@@ -481,6 +564,7 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     INSERTED.ThemeColor,
                     INSERTED.IsPro,
                     ${schema.hasBusinessType ? "INSERTED.BusinessType," : ""}
+                    ${schema.hasCoreBioExtensions ? "INSERTED.CoverImageUrl, INSERTED.PublicEmail, INSERTED.InstagramUrl, INSERTED.TikTokUrl, INSERTED.WebsiteUrl," : ""}
                     INSERTED.CreatedAt
                 WHERE AccountId = @AccountId
             `);
@@ -673,6 +757,7 @@ const listMyProfiles = async (accountId, userRole) => {
                 ThemeColor,
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
+                ${schema.hasCoreBioExtensions ? "CoverImageUrl, PublicEmail, InstagramUrl, TikTokUrl, WebsiteUrl," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId
@@ -707,6 +792,7 @@ const fetchFullProfileRowById = async (pool, accountId, profileId, schema) => {
                 ThemeColor,
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
+                ${schema.hasCoreBioExtensions ? "CoverImageUrl, PublicEmail, InstagramUrl, TikTokUrl, WebsiteUrl," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE Id = @Id AND AccountId = @AccountId
@@ -808,13 +894,35 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
             txBegun = true;
         }
 
+        const avatarUrl = normalizeOptionalString(payload.avatarUrl);
+        const coverImageUrl = normalizeOptionalString(payload.coverImageUrl);
+        const publicEmail = normalizeOptionalString(payload.publicEmail);
+        const instagramUrl = normalizeOptionalString(payload.instagramUrl);
+        const tiktokUrl = normalizeOptionalString(payload.tiktokUrl);
+        const websiteUrl = normalizeOptionalString(payload.websiteUrl);
+
+        await verifyImageUrlOwnership(pool, currentProfile.Id, avatarUrl, "avatarUrl");
+        await verifyImageUrlOwnership(pool, currentProfile.Id, coverImageUrl, "coverImageUrl");
+
+        if (
+            !schema.hasCoreBioExtensions &&
+            (coverImageUrl || publicEmail || instagramUrl || tiktokUrl || websiteUrl)
+        ) {
+            throw createHttpError(
+                503,
+                "Cơ sở dữ liệu chưa chạy migration Phase 22 Group 2 cho thông tin Bio mở rộng.",
+                "coverImageUrl",
+                "SERVICE_UNAVAILABLE"
+            );
+        }
+
         const updateReq = getRequest()
             .input("Id", sql.UniqueIdentifier, currentProfile.Id)
             .input("AccountId", sql.UniqueIdentifier, accountId)
             .input("Slug", sql.VarChar(100), normalizedSlug)
             .input("ShopName", sql.NVarChar(200), trimmedShopName)
             .input("Bio", sql.NVarChar(1000), normalizeOptionalString(payload.bio))
-            .input("AvatarUrl", sql.NVarChar(500), normalizeOptionalString(payload.avatarUrl))
+            .input("AvatarUrl", sql.NVarChar(500), avatarUrl)
             .input("Address", sql.NVarChar(500), normalizeOptionalString(payload.address))
             .input("Phone", sql.VarChar(20), normalizeOptionalString(payload.phone))
             .input("ZaloUrl", sql.NVarChar(500), normalizeOptionalString(payload.zaloUrl))
@@ -823,6 +931,14 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
 
         if (schema.hasBusinessType) {
             updateReq.input("BusinessType", sql.VarChar(30), nextBusinessType);
+        }
+        if (schema.hasCoreBioExtensions) {
+            updateReq
+                .input("CoverImageUrl", sql.NVarChar(500), coverImageUrl)
+                .input("PublicEmail", sql.NVarChar(255), publicEmail)
+                .input("InstagramUrl", sql.NVarChar(500), instagramUrl)
+                .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
+                .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
         }
 
         const updateResult = await updateReq.query(`
@@ -838,6 +954,7 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
                     FacebookUrl = @FacebookUrl,
                     ThemeColor = @ThemeColor
                     ${schema.hasBusinessType ? ", BusinessType = @BusinessType" : ""}
+                    ${schema.hasCoreBioExtensions ? ", CoverImageUrl = @CoverImageUrl, PublicEmail = @PublicEmail, InstagramUrl = @InstagramUrl, TikTokUrl = @TikTokUrl, WebsiteUrl = @WebsiteUrl" : ""}
                 OUTPUT
                     INSERTED.Id,
                     INSERTED.AccountId,
@@ -852,6 +969,7 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
                     INSERTED.ThemeColor,
                     INSERTED.IsPro,
                     ${schema.hasBusinessType ? "INSERTED.BusinessType," : ""}
+                    ${schema.hasCoreBioExtensions ? "INSERTED.CoverImageUrl, INSERTED.PublicEmail, INSERTED.InstagramUrl, INSERTED.TikTokUrl, INSERTED.WebsiteUrl," : ""}
                     INSERTED.CreatedAt
                 WHERE Id = @Id AND AccountId = @AccountId
             `);
