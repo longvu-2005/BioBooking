@@ -6,16 +6,21 @@ import {
     FiCheckCircle,
     FiClock,
     FiExternalLink,
+    FiGlobe,
+    FiImage,
+    FiMail,
     FiMapPin,
     FiMessageCircle,
     FiNavigation,
-    FiPhone
+    FiPhone,
+    FiX
 } from "react-icons/fi";
 import {
     getBusinessTypeConfig,
     normalizeBusinessType,
     resolveProfileModules
 } from "../../config/businessModules";
+import { resolveMediaUrl } from "../../services/galleryService";
 import {
     createPublicBooking,
     getPublicBio,
@@ -70,6 +75,16 @@ const buildGoogleMapsUrl = (address) => {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
 };
 
+const isSafeHttpUrl = (value) => {
+    if (typeof value !== "string" || !value.trim()) return false;
+    try {
+        const parsed = new URL(value.trim());
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+        return false;
+    }
+};
+
 function PublicBioPage({ initialOverrides = null }) {
     const params = useParams();
     const slug = initialOverrides?.slug ?? params.slug;
@@ -80,7 +95,10 @@ function PublicBioPage({ initialOverrides = null }) {
     const [publishedBioPage, setPublishedBioPage] = useState(initialOverrides?.publishedBioPage ?? null);
     const [isLoading, setIsLoading] = useState(initialOverrides?.isLoading ?? !initialOverrides?.bioData);
     const [loadError, setLoadError] = useState(initialOverrides?.loadError ?? "");
-    const [avatarError, setAvatarError] = useState(false);
+    const [failedAvatarSrc, setFailedAvatarSrc] = useState("");
+    const [failedCoverSrc, setFailedCoverSrc] = useState("");
+    const [failedGalleryIds, setFailedGalleryIds] = useState({});
+    const [lightboxItem, setLightboxItem] = useState(null);
 
     const [selectedService, setSelectedService] = useState(null);
     const [bookingDate, setBookingDate] = useState(() => getTodayInHoChiMinh());
@@ -107,6 +125,12 @@ function PublicBioPage({ initialOverrides = null }) {
         const load = async () => {
             setIsLoading(true);
             setLoadError("");
+            setBioData(null);
+            setPublishedSitePages([]);
+            setPublishedBioPage(null);
+            setSelectedService(null);
+            setConfirmedBooking(null);
+            setLightboxItem(null);
             try {
                 const [bioOutcome, overviewOutcome] = await Promise.allSettled([
                     getPublicBio(slug, controller.signal),
@@ -159,6 +183,17 @@ function PublicBioPage({ initialOverrides = null }) {
         load();
         return () => controller.abort();
     }, [slug, initialOverrides?.skipFetch]);
+
+    useEffect(() => {
+        if (!lightboxItem) return undefined;
+        const onKeyDown = (e) => {
+            if (e.key === "Escape") {
+                setLightboxItem(null);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [lightboxItem]);
 
     useEffect(() => {
         const currentServiceId = selectedService?.id;
@@ -314,7 +349,14 @@ function PublicBioPage({ initialOverrides = null }) {
         );
     }
 
-    const { profile, services = [], availabilities = [], menu = null, reservationOptions = null } = bioData;
+    const {
+        profile,
+        services = [],
+        availabilities = [],
+        menu = null,
+        reservationOptions = null,
+        gallery = []
+    } = bioData;
 
     if (publishedBioPage?.page?.documentJson) {
         const landingPages = publishedSitePages.filter((p) => p.pageType === "landing");
@@ -357,10 +399,36 @@ function PublicBioPage({ initialOverrides = null }) {
 
     const palette = THEME_PALETTES[profile.themeColor] || THEME_PALETTES.pink;
     const initial = profile.shopName.trim().charAt(0).toUpperCase();
-    const showAvatar = Boolean(profile.avatarUrl) && !avatarError;
+    const avatarSrc = resolveMediaUrl(profile.avatarUrl);
+    const coverSrc = resolveMediaUrl(profile.coverImageUrl);
+    const showAvatar = Boolean(avatarSrc) && failedAvatarSrc !== avatarSrc;
+    const showCover = Boolean(coverSrc) && failedCoverSrc !== coverSrc;
     const todayInVn = getTodayInHoChiMinh();
     const todayDayOfWeek = getDayOfWeekFromDateStr(todayInVn);
     const mapsUrl = buildGoogleMapsUrl(profile.address);
+
+    const activeGallery = (Array.isArray(gallery) ? gallery : [])
+        .filter((item) => item && item.isActive !== false && item.imageUrl)
+        .slice()
+        .sort((a, b) => Number(a.displayOrder ?? 0) - Number(b.displayOrder ?? 0));
+
+    const socialLinks = [
+        isSafeHttpUrl(profile.zaloUrl)
+            ? { key: "zalo", label: "Zalo", href: profile.zaloUrl.trim(), icon: FiMessageCircle }
+            : null,
+        isSafeHttpUrl(profile.facebookUrl)
+            ? { key: "facebook", label: "Facebook", href: profile.facebookUrl.trim(), icon: FiGlobe }
+            : null,
+        isSafeHttpUrl(profile.instagramUrl)
+            ? { key: "instagram", label: "Instagram", href: profile.instagramUrl.trim(), icon: FiGlobe }
+            : null,
+        isSafeHttpUrl(profile.tiktokUrl)
+            ? { key: "tiktok", label: "TikTok", href: profile.tiktokUrl.trim(), icon: FiGlobe }
+            : null,
+        isSafeHttpUrl(profile.websiteUrl)
+            ? { key: "website", label: "Website", href: profile.websiteUrl.trim(), icon: FiGlobe }
+            : null
+    ].filter(Boolean);
 
     const selectedDayOfWeek = getDayOfWeekFromDateStr(bookingDate);
     const selectedDayAvailability =
@@ -399,14 +467,25 @@ function PublicBioPage({ initialOverrides = null }) {
             <main className="pub-container">
                 {/* Brand Hero */}
                 <section className="pub-card pub-hero-card">
-                    <div className="pub-banner" style={{ background: palette.grad }}>
+                    <div
+                        className={`pub-banner ${showCover ? "has-cover" : ""}`}
+                        style={{ background: palette.grad }}
+                    >
+                        {showCover && (
+                            <img
+                                src={coverSrc}
+                                alt={`Ảnh bìa ${profile.shopName}`}
+                                className="pub-banner__cover"
+                                onError={() => setFailedCoverSrc(coverSrc)}
+                            />
+                        )}
                         <span className="pub-bt-badge">{btConfig.label}</span>
                         <div className="pub-avatar">
                             {showAvatar ? (
                                 <img
-                                    src={profile.avatarUrl}
+                                    src={avatarSrc}
                                     alt={profile.shopName}
-                                    onError={() => setAvatarError(true)}
+                                    onError={() => setFailedAvatarSrc(avatarSrc)}
                                 />
                             ) : (
                                 <span>{initial}</span>
@@ -425,18 +504,27 @@ function PublicBioPage({ initialOverrides = null }) {
                                     <FiPhone /> Gọi {profile.phone}
                                 </a>
                             )}
-                            {profile.zaloUrl && (
-                                <a className="pub-contact-chip" href={profile.zaloUrl} target="_blank" rel="noreferrer">
-                                    <FiMessageCircle /> Zalo <FiExternalLink size={11} />
+                            {profile.publicEmail && (
+                                <a className="pub-contact-chip" href={`mailto:${profile.publicEmail}`}>
+                                    <FiMail /> {profile.publicEmail}
                                 </a>
                             )}
-                            {profile.facebookUrl && (
-                                <a className="pub-contact-chip" href={profile.facebookUrl} target="_blank" rel="noreferrer">
-                                    Facebook <FiExternalLink size={11} />
-                                </a>
-                            )}
+                            {socialLinks.map((link) => {
+                                const Icon = link.icon;
+                                return (
+                                    <a
+                                        key={link.key}
+                                        className="pub-contact-chip"
+                                        href={link.href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        <Icon /> {link.label} <FiExternalLink size={11} />
+                                    </a>
+                                );
+                            })}
                             {mapsUrl && (
-                                <a className="pub-contact-chip" href={mapsUrl} target="_blank" rel="noreferrer">
+                                <a className="pub-contact-chip" href={mapsUrl} target="_blank" rel="noopener noreferrer">
                                     <FiNavigation /> Chỉ đường
                                 </a>
                             )}
@@ -504,7 +592,7 @@ function PublicBioPage({ initialOverrides = null }) {
                                                     >
                                                         {svc.imageUrl && (
                                                             <img
-                                                                src={svc.imageUrl}
+                                                                src={resolveMediaUrl(svc.imageUrl)}
                                                                 alt={svc.name}
                                                                 className="pub-service-item__thumb"
                                                                 loading="lazy"
@@ -539,6 +627,7 @@ function PublicBioPage({ initialOverrides = null }) {
                                             </label>
                                             <input
                                                 id="pub-date"
+                                                name="bookingDate"
                                                 type="date"
                                                 min={todayInVn}
                                                 value={bookingDate}
@@ -604,21 +693,32 @@ function PublicBioPage({ initialOverrides = null }) {
                                                 </div>
                                             )}
 
+                                            <label htmlFor="pub-customer-name" className="pub-sr-only">Họ và tên *</label>
                                             <input
+                                                id="pub-customer-name"
+                                                name="customerName"
                                                 type="text"
+                                                autoComplete="name"
                                                 placeholder="Họ và tên *"
                                                 value={customerName}
                                                 onChange={(e) => setCustomerName(e.target.value)}
                                                 disabled={isSubmitting}
                                             />
+                                            <label htmlFor="pub-customer-phone" className="pub-sr-only">Số điện thoại *</label>
                                             <input
+                                                id="pub-customer-phone"
+                                                name="customerPhone"
                                                 type="tel"
+                                                autoComplete="tel"
                                                 placeholder="Số điện thoại *"
                                                 value={customerPhone}
                                                 onChange={(e) => setCustomerPhone(e.target.value)}
                                                 disabled={isSubmitting}
                                             />
+                                            <label htmlFor="pub-customer-note" className="pub-sr-only">Ghi chú cho tiệm</label>
                                             <textarea
+                                                id="pub-customer-note"
+                                                name="customerNote"
                                                 rows={2}
                                                 placeholder="Ghi chú cho tiệm (không bắt buộc)"
                                                 value={customerNote}
@@ -674,6 +774,55 @@ function PublicBioPage({ initialOverrides = null }) {
                     )}
                 </div>
 
+                {/* Gallery / Portfolio */}
+                {activeGallery.length > 0 && (
+                    <section className="pub-card pub-section-card pub-gallery-section" aria-label="Thư viện hình ảnh">
+                        <h2 className="pub-section-title">Thư viện hình ảnh</h2>
+                        <div className="pub-gallery-grid">
+                            {activeGallery.map((item, idx) => {
+                                const src = resolveMediaUrl(item.imageUrl);
+                                const isBroken = Boolean(failedGalleryIds[item.id]);
+                                return (
+                                    <button
+                                        key={item.id || `gal_${idx}`}
+                                        type="button"
+                                        className="pub-gallery-item"
+                                        onClick={() => {
+                                            if (!isBroken && src) {
+                                                setLightboxItem({ ...item, resolvedSrc: src });
+                                            }
+                                        }}
+                                        aria-label={item.caption ? `Xem ảnh: ${item.caption}` : `Xem ảnh ${idx + 1}`}
+                                    >
+                                        <div className="pub-gallery-item__media">
+                                            {src && !isBroken ? (
+                                                <img
+                                                    src={src}
+                                                    alt={item.caption || `${profile.shopName} - ảnh ${idx + 1}`}
+                                                    loading="lazy"
+                                                    onError={() =>
+                                                        setFailedGalleryIds((prev) => ({
+                                                            ...prev,
+                                                            [item.id]: true
+                                                        }))
+                                                    }
+                                                />
+                                            ) : (
+                                                <div className="pub-gallery-item__fallback">
+                                                    <FiImage size={22} />
+                                                </div>
+                                            )}
+                                        </div>
+                                        {item.caption && (
+                                            <span className="pub-gallery-item__caption">{item.caption}</span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )}
+
                 {/* Weekly Hours */}
                 {availabilities.length > 0 && (
                     <section className="pub-card pub-section-card">
@@ -701,6 +850,35 @@ function PublicBioPage({ initialOverrides = null }) {
 
                 <footer className="pub-footer">Powered by LongBio</footer>
             </main>
+
+            {lightboxItem && (
+                <div
+                    className="pub-lightbox-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Xem ảnh phóng to"
+                    onClick={() => setLightboxItem(null)}
+                >
+                    <div className="pub-lightbox-card" onClick={(e) => e.stopPropagation()}>
+                        <button
+                            type="button"
+                            className="pub-lightbox-close"
+                            onClick={() => setLightboxItem(null)}
+                            aria-label="Đóng"
+                        >
+                            <FiX />
+                        </button>
+                        <img
+                            src={lightboxItem.resolvedSrc}
+                            alt={lightboxItem.caption || "Ảnh chi tiết"}
+                            className="pub-lightbox-img"
+                        />
+                        {lightboxItem.caption && (
+                            <p className="pub-lightbox-caption">{lightboxItem.caption}</p>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

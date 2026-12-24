@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getPublicMenu } from "../../services/publicService";
+import { resolveMediaUrl } from "../../services/galleryService";
 
 const formatCurrencyVND = (amount) =>
     new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Number(amount) || 0);
@@ -13,7 +14,7 @@ function MenuItemCard({ item }) {
             {item.imageUrl && !imgFailed && (
                 <div className="pub-menu-item__thumb">
                     <img
-                        src={item.imageUrl}
+                        src={resolveMediaUrl(item.imageUrl)}
                         alt={item.name}
                         loading="lazy"
                         onError={() => setImgFailed(true)}

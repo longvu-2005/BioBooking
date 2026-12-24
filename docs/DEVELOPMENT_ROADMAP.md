@@ -205,3 +205,7 @@
   - Built `GalleryManagementPage.jsx` (`/dashboard/gallery`) + `galleryService.js` using Phase 22.2 `/api/gallery` contract (CRUD, active toggle, Up/Down + drag-and-drop reorder with rollback, delete confirmation, Multi-Store `activeProfileId` isolation).
   - Upgraded `ProfilePreview.jsx` to preview Cover, Avatar, Business Type, Contact, Socials, active Gallery thumbnails, and public Bio link.
   - Verified with `oxlint` (0 warnings, 0 errors), `vite build`, `test-phase22-group3-owner-bio.mjs`, and `test-phase22-group2-bio-foundation.mjs` (all PASS).
+- **Group 22.4 – Public Bio Presentation & Content Integration (COMPLETED):**
+  - Audited Legacy Bio Fallback vs Published Website Builder (`docs/PHASE_22_GROUP_4_PUBLIC_BIO_PRESENTATION_AUDIT.md`).
+  - Upgraded `PublicBioPage.jsx`, `PublicBioPage.css`, and `PublicMenuCatalogBlock.jsx` with Cover Image banner + fallback, `resolveMediaUrl` for `/api/public/assets/...`, Gallery grid + Lightbox modal (active items sorted by `displayOrder`), `publicEmail` (`mailto:`), `instagramUrl`/`tiktokUrl`/`websiteUrl` (`isSafeHttpUrl`), and slug-change state reset.
+  - Verified with `test-phase22-group4-public-bio.mjs`, `test-phase21-group2-public-api.mjs` (live `BioBookingDB`), `oxlint`, and `vite build` (all PASS).
