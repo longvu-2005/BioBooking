@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import AdminDashboardPage from "../features/admin/AdminDashboardPage";
 import ForgotPasswordPage from "../features/auth/ForgotPasswordPage";
 import LoginPage from "../features/auth/LoginPage";
@@ -6,6 +6,7 @@ import RegisterPage from "../features/auth/RegisterPage";
 import AvailabilityPage from "../features/availability/AvailabilityPage";
 import BookingsPage from "../features/bookings/BookingsPage";
 import DashboardPage from "../features/dashboard/DashboardPage";
+import HomePage from "../features/home/HomePage";
 import MenuManagementPage from "../features/menu/MenuManagementPage";
 import RestaurantSettingsPage from "../features/restaurant/RestaurantSettingsPage";
 import RestaurantTableManagementPage from "../features/restaurant/RestaurantTableManagementPage";
@@ -40,7 +41,14 @@ function AppRoutes() {
     return (
         <BrowserRouter>
             <Routes>
-                <Route path="/" element={<Navigate to="/login" replace />} />
+                <Route
+                    path="/"
+                    element={
+                        <PublicRoute>
+                            <HomePage />
+                        </PublicRoute>
+                    }
+                />
                 <Route
                     path="/login"
                     element={
