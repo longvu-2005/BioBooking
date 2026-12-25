@@ -48,8 +48,33 @@ const formatProfileResponse = (profile, moduleRows = null) => {
         isPro: Boolean(profile.IsPro),
         businessType,
         enabledModules: resolveEffectiveModules(businessType, moduleRows),
+        onboardingStatus: profile.OnboardingStatus || "completed",
+        onboardingStep:
+            profile.OnboardingStep !== undefined && profile.OnboardingStep !== null
+                ? Number(profile.OnboardingStep)
+                : null,
         createdAt: profile.CreatedAt
     };
+};
+
+const resolveOnboardingFields = (payload, fallbackStatus = "completed", fallbackStep = null) => {
+    const status =
+        payload.onboardingStatus === "in_progress" || payload.onboardingStatus === "completed"
+            ? payload.onboardingStatus
+            : fallbackStatus;
+    let step = fallbackStep;
+    if (payload.onboardingStep === null) {
+        step = null;
+    } else if (payload.onboardingStep !== undefined) {
+        const parsed = Number(payload.onboardingStep);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 6) {
+            step = parsed;
+        }
+    }
+    if (status === "completed") {
+        step = null;
+    }
+    return { onboardingStatus: status, onboardingStep: step };
 };
 
 const getMultiBusinessSchemaCapabilities = async (runner) => {
@@ -59,14 +84,16 @@ const getMultiBusinessSchemaCapabilities = async (runner) => {
             CASE WHEN COL_LENGTH(N'dbo.Profiles', N'BusinessType') IS NOT NULL THEN 1 ELSE 0 END AS HasBusinessType,
             CASE WHEN OBJECT_ID(N'dbo.ProfileModules', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasProfileModules,
             CASE WHEN COL_LENGTH(N'dbo.Profiles', N'CoverImageUrl') IS NOT NULL THEN 1 ELSE 0 END AS HasCoreBioExtensions,
-            CASE WHEN OBJECT_ID(N'dbo.ProfileGalleryItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasGalleryTable
+            CASE WHEN OBJECT_ID(N'dbo.ProfileGalleryItems', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasGalleryTable,
+            CASE WHEN COL_LENGTH(N'dbo.Profiles', N'OnboardingStatus') IS NOT NULL THEN 1 ELSE 0 END AS HasOnboardingTracking
     `);
     const row = res.recordset[0] || {};
     return {
         hasBusinessType: Boolean(row.HasBusinessType),
         hasProfileModules: Boolean(row.HasProfileModules),
         hasCoreBioExtensions: Boolean(row.HasCoreBioExtensions),
-        hasGalleryTable: Boolean(row.HasGalleryTable)
+        hasGalleryTable: Boolean(row.HasGalleryTable),
+        hasOnboardingTracking: Boolean(row.HasOnboardingTracking)
     };
 };
 
@@ -317,6 +344,12 @@ const createProfile = async (accountId, userRole, payload) => {
                 "INSERTED.WebsiteUrl"
             );
         }
+        const onboardingFields = resolveOnboardingFields(payload, "completed", null);
+        if (schema.hasOnboardingTracking) {
+            insertCols.push("OnboardingStatus", "OnboardingStep");
+            insertVals.push("@OnboardingStatus", "@OnboardingStep");
+            outputCols.push("INSERTED.OnboardingStatus", "INSERTED.OnboardingStep");
+        }
 
         const insertReq = getRequest()
             .input("AccountId", sql.UniqueIdentifier, accountId)
@@ -340,6 +373,11 @@ const createProfile = async (accountId, userRole, payload) => {
                 .input("InstagramUrl", sql.NVarChar(500), instagramUrl)
                 .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
                 .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
+        }
+        if (schema.hasOnboardingTracking) {
+            insertReq
+                .input("OnboardingStatus", sql.VarChar(20), onboardingFields.onboardingStatus)
+                .input("OnboardingStep", sql.TinyInt, onboardingFields.onboardingStep);
         }
 
         const insertResult = await insertReq.query(`
@@ -535,6 +573,16 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                 .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
                 .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
         }
+        const nextOnboarding = resolveOnboardingFields(
+            payload,
+            currentProfile.OnboardingStatus || "completed",
+            currentProfile.OnboardingStep ?? null
+        );
+        if (schema.hasOnboardingTracking) {
+            updateReq
+                .input("OnboardingStatus", sql.VarChar(20), nextOnboarding.onboardingStatus)
+                .input("OnboardingStep", sql.TinyInt, nextOnboarding.onboardingStep);
+        }
 
         const updateResult = await updateReq.query(`
                 UPDATE dbo.Profiles
@@ -550,6 +598,7 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     ThemeColor = @ThemeColor
                     ${schema.hasBusinessType ? ", BusinessType = @BusinessType" : ""}
                     ${schema.hasCoreBioExtensions ? ", CoverImageUrl = @CoverImageUrl, PublicEmail = @PublicEmail, InstagramUrl = @InstagramUrl, TikTokUrl = @TikTokUrl, WebsiteUrl = @WebsiteUrl" : ""}
+                    ${schema.hasOnboardingTracking ? ", OnboardingStatus = @OnboardingStatus, OnboardingStep = @OnboardingStep" : ""}
                 OUTPUT
                     INSERTED.Id,
                     INSERTED.AccountId,
@@ -565,6 +614,7 @@ const updateMyProfile = async (accountId, userRole, payload) => {
                     INSERTED.IsPro,
                     ${schema.hasBusinessType ? "INSERTED.BusinessType," : ""}
                     ${schema.hasCoreBioExtensions ? "INSERTED.CoverImageUrl, INSERTED.PublicEmail, INSERTED.InstagramUrl, INSERTED.TikTokUrl, INSERTED.WebsiteUrl," : ""}
+                    ${schema.hasOnboardingTracking ? "INSERTED.OnboardingStatus, INSERTED.OnboardingStep," : ""}
                     INSERTED.CreatedAt
                 WHERE AccountId = @AccountId
             `);
@@ -758,6 +808,7 @@ const listMyProfiles = async (accountId, userRole) => {
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
                 ${schema.hasCoreBioExtensions ? "CoverImageUrl, PublicEmail, InstagramUrl, TikTokUrl, WebsiteUrl," : ""}
+                ${schema.hasOnboardingTracking ? "OnboardingStatus, OnboardingStep," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId
@@ -793,6 +844,7 @@ const fetchFullProfileRowById = async (pool, accountId, profileId, schema) => {
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
                 ${schema.hasCoreBioExtensions ? "CoverImageUrl, PublicEmail, InstagramUrl, TikTokUrl, WebsiteUrl," : ""}
+                ${schema.hasOnboardingTracking ? "OnboardingStatus, OnboardingStep," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE Id = @Id AND AccountId = @AccountId
@@ -940,6 +992,16 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
                 .input("TikTokUrl", sql.NVarChar(500), tiktokUrl)
                 .input("WebsiteUrl", sql.NVarChar(500), websiteUrl);
         }
+        const nextOnboarding = resolveOnboardingFields(
+            payload,
+            currentProfile.OnboardingStatus || "completed",
+            currentProfile.OnboardingStep ?? null
+        );
+        if (schema.hasOnboardingTracking) {
+            updateReq
+                .input("OnboardingStatus", sql.VarChar(20), nextOnboarding.onboardingStatus)
+                .input("OnboardingStep", sql.TinyInt, nextOnboarding.onboardingStep);
+        }
 
         const updateResult = await updateReq.query(`
                 UPDATE dbo.Profiles
@@ -955,6 +1017,7 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
                     ThemeColor = @ThemeColor
                     ${schema.hasBusinessType ? ", BusinessType = @BusinessType" : ""}
                     ${schema.hasCoreBioExtensions ? ", CoverImageUrl = @CoverImageUrl, PublicEmail = @PublicEmail, InstagramUrl = @InstagramUrl, TikTokUrl = @TikTokUrl, WebsiteUrl = @WebsiteUrl" : ""}
+                    ${schema.hasOnboardingTracking ? ", OnboardingStatus = @OnboardingStatus, OnboardingStep = @OnboardingStep" : ""}
                 OUTPUT
                     INSERTED.Id,
                     INSERTED.AccountId,
@@ -970,6 +1033,7 @@ const updateProfileById = async (accountId, userRole, profileId, payload) => {
                     INSERTED.IsPro,
                     ${schema.hasBusinessType ? "INSERTED.BusinessType," : ""}
                     ${schema.hasCoreBioExtensions ? "INSERTED.CoverImageUrl, INSERTED.PublicEmail, INSERTED.InstagramUrl, INSERTED.TikTokUrl, INSERTED.WebsiteUrl," : ""}
+                    ${schema.hasOnboardingTracking ? "INSERTED.OnboardingStatus, INSERTED.OnboardingStep," : ""}
                     INSERTED.CreatedAt
                 WHERE Id = @Id AND AccountId = @AccountId
             `);

@@ -73,6 +73,7 @@ const findProfileByAccountId = async (pool, accountId) => {
                 ThemeColor,
                 IsPro,
                 ${schema.hasBusinessType ? "BusinessType," : ""}
+                ${schema.hasOnboardingTracking ? "OnboardingStatus, OnboardingStep," : ""}
                 CreatedAt
             FROM dbo.Profiles
             WHERE AccountId = @AccountId

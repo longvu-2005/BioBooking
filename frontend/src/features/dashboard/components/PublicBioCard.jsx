@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FiCheck, FiCopy, FiEye, FiX } from "react-icons/fi";
 import { useAuth } from "../../../hooks/useAuth";
+import { resolveMediaUrl } from "../../../services/galleryService";
 import ProfilePreview from "../../onboarding/components/ProfilePreview";
 
 function PublicBioCard() {
@@ -11,9 +12,11 @@ function PublicBioCard() {
 
     const shopName = profile?.shopName || "Cửa hàng của bạn";
     const slug = profile?.slug || "";
-    const previewUrl = slug ? `${window.location.origin}/public/${slug}` : "";
+    const previewUrl =
+        slug && typeof window !== "undefined" ? `${window.location.origin}/public/${slug}` : "";
     const initial = shopName.trim().charAt(0).toUpperCase() || "L";
-    const showAvatar = Boolean(profile?.avatarUrl) && !avatarError;
+    const resolvedAvatar = resolveMediaUrl(profile?.avatarUrl);
+    const showAvatar = Boolean(resolvedAvatar) && !avatarError;
 
     const handleCopyUrl = async () => {
         if (!previewUrl) return;
@@ -47,7 +50,7 @@ function PublicBioCard() {
                     <div className="public-bio-avatar">
                         {showAvatar ? (
                             <img
-                                src={profile.avatarUrl}
+                                src={resolvedAvatar}
                                 alt={shopName}
                                 onError={() => setAvatarError(true)}
                             />
@@ -64,14 +67,14 @@ function PublicBioCard() {
                 </div>
 
                 <div className="public-bio-url-box">
-                    <span className="public-bio-url-label">Liên kết dự kiến</span>
+                    <span className="public-bio-url-label">Đường dẫn công khai</span>
                     <div className="public-bio-url-value" title={previewUrl}>
                         {previewUrl || "Chưa có liên kết"}
                     </div>
                 </div>
 
                 <p className="public-bio-hint">
-                    Trang đặt lịch công khai sẽ hoạt động sau khi hoàn thiện tính năng Public Bio Page.
+                    Trang Bio công khai của bạn đã sẵn sàng để chia sẻ với khách hàng.
                 </p>
 
                 <div className="public-bio-actions">

@@ -2,7 +2,9 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 
 function ProtectedRoute({ children, mode = "dashboard", ownerOnly = false }) {
-    const { isAuthenticated, isCheckingAuth, needsProfileSetup, user } = useAuth();
+    const { isAuthenticated, isCheckingAuth, needsProfileSetup, isCompletingFirstBio, user } =
+        useAuth();
+    const shouldStayInOnboarding = needsProfileSetup || isCompletingFirstBio;
 
     if (isCheckingAuth) {
         return null;
@@ -14,7 +16,7 @@ function ProtectedRoute({ children, mode = "dashboard", ownerOnly = false }) {
 
     if (mode === "admin") {
         if (user?.role !== "admin") {
-            return <Navigate to={needsProfileSetup ? "/onboarding" : "/dashboard"} replace />;
+            return <Navigate to={shouldStayInOnboarding ? "/onboarding" : "/dashboard"} replace />;
         }
         return children;
     }
@@ -23,11 +25,11 @@ function ProtectedRoute({ children, mode = "dashboard", ownerOnly = false }) {
         return <Navigate to="/admin" replace />;
     }
 
-    if (mode === "onboarding" && !needsProfileSetup) {
+    if (mode === "onboarding" && !shouldStayInOnboarding) {
         return <Navigate to={user?.role === "admin" ? "/admin" : "/dashboard"} replace />;
     }
 
-    if (mode === "dashboard" && needsProfileSetup) {
+    if (mode === "dashboard" && shouldStayInOnboarding) {
         return <Navigate to="/onboarding" replace />;
     }
 

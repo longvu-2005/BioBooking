@@ -48,7 +48,9 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
         websiteUrl,
         themeColor,
         businessType,
-        enabledModules
+        enabledModules,
+        onboardingStatus,
+        onboardingStep
     } = body || {};
 
     if (!shopName || typeof shopName !== "string" || shopName.trim().length === 0) {
@@ -164,6 +166,39 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
         resolvedEnabledModules = btCheck.enabledModules;
     }
 
+    let resolvedOnboardingStatus;
+    if (onboardingStatus !== undefined) {
+        const normalizedOnboarding =
+            typeof onboardingStatus === "string" ? onboardingStatus.trim().toLowerCase() : "";
+        if (!["in_progress", "completed"].includes(normalizedOnboarding)) {
+            return {
+                error: {
+                    field: "onboardingStatus",
+                    message: "Trạng thái onboarding không hợp lệ."
+                }
+            };
+        }
+        resolvedOnboardingStatus = normalizedOnboarding;
+    }
+
+    let resolvedOnboardingStep;
+    if (onboardingStep !== undefined) {
+        if (onboardingStep === null) {
+            resolvedOnboardingStep = null;
+        } else {
+            const parsedStep = Number(onboardingStep);
+            if (!Number.isInteger(parsedStep) || parsedStep < 1 || parsedStep > 6) {
+                return {
+                    error: {
+                        field: "onboardingStep",
+                        message: "Bước onboarding phải nằm trong khoảng từ 1 đến 6."
+                    }
+                };
+            }
+            resolvedOnboardingStep = parsedStep;
+        }
+    }
+
     return {
         data: {
             shopName,
@@ -181,7 +216,13 @@ const validateProfilePayload = (body, { isCreate = false } = {}) => {
             websiteUrl,
             themeColor: normalizedTheme,
             businessType: resolvedBusinessType,
-            enabledModules: resolvedEnabledModules
+            enabledModules: resolvedEnabledModules,
+            ...(resolvedOnboardingStatus !== undefined
+                ? { onboardingStatus: resolvedOnboardingStatus }
+                : {}),
+            ...(resolvedOnboardingStep !== undefined
+                ? { onboardingStep: resolvedOnboardingStep }
+                : {})
         }
     };
 };

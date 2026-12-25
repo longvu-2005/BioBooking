@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { FiAlertCircle, FiRefreshCw } from "react-icons/fi";
+import { useAuth } from "../../hooks/useAuth";
 import { getDashboardOverview } from "../../services/dashboardService";
+import BioCompletionChecklistCard from "./components/BioCompletionChecklistCard";
 import PublicBioCard from "./components/PublicBioCard";
 import QuickActionsCard from "./components/QuickActionsCard";
 import RecentBookingsCard from "./components/RecentBookingsCard";
@@ -8,6 +10,7 @@ import StatCards from "./components/StatCards";
 import "./DashboardPage.css";
 
 function DashboardPage() {
+    const { activeProfile } = useAuth();
     const [overview, setOverview] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
     const [errorMessage, setErrorMessage] = useState("");
@@ -71,6 +74,8 @@ function DashboardPage() {
             {!errorMessage && (
                 <StatCards statistics={overview?.statistics} isLoading={isLoading} />
             )}
+
+            <BioCompletionChecklistCard profile={activeProfile} />
 
             <div className="dashboard-main-grid">
                 {!errorMessage ? (

@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentUser } from "../services/authService";
 import { listMyProfiles } from "../services/profileService";
 import { setActiveProfileContext } from "../services/api";
-import { AuthContext, reconcileActiveProfile } from "./authContextObject";
+import {
+    AuthContext,
+    getFirstBioOnboardingStorageKey,
+    isFirstBioOnboardingInProgress,
+    normalizeFirstBioOnboardingState,
+    reconcileActiveProfile
+} from "./authContextObject";
 
 const ACTIVE_PROFILE_KEY_PREFIX = "activeProfileId_";
 
@@ -39,6 +45,11 @@ export function AuthProvider({ children }) {
     const [activeProfileId, setActiveProfileIdState] = useState(null);
     const [profilesLoading, setProfilesLoading] = useState(() => Boolean(localStorage.getItem("token")));
     const [isCheckingAuth, setIsCheckingAuth] = useState(() => Boolean(localStorage.getItem("token")));
+    const [firstBioOnboardingState, setFirstBioOnboardingState] = useState(() => {
+        const storedUser = readStoredJson("user");
+        const key = getFirstBioOnboardingStorageKey(storedUser?.id);
+        return key ? normalizeFirstBioOnboardingState(readStoredJson(key)) : null;
+    });
 
     const activeProfileIdRef = useRef(activeProfileId);
     const userRef = useRef(user);
@@ -121,6 +132,40 @@ export function AuthProvider({ children }) {
         setActiveProfileIdState(null);
         activeProfileIdRef.current = null;
         setProfilesLoading(false);
+        setFirstBioOnboardingState(null);
+    }, []);
+
+    const setFirstBioOnboardingProgress = useCallback((nextState) => {
+        const accountId = userRef.current?.id;
+        const key = getFirstBioOnboardingStorageKey(accountId);
+        const normalized = normalizeFirstBioOnboardingState(nextState);
+        setFirstBioOnboardingState(normalized);
+        if (!key) {
+            return;
+        }
+        try {
+            if (normalized) {
+                localStorage.setItem(key, JSON.stringify(normalized));
+            } else {
+                localStorage.removeItem(key);
+            }
+        } catch {
+            // Ignore storage errors
+        }
+    }, []);
+
+    const clearFirstBioOnboardingProgress = useCallback(() => {
+        const accountId = userRef.current?.id;
+        const key = getFirstBioOnboardingStorageKey(accountId);
+        setFirstBioOnboardingState(null);
+        if (!key) {
+            return;
+        }
+        try {
+            localStorage.removeItem(key);
+        } catch {
+            // Ignore storage errors
+        }
     }, []);
 
     const switchProfile = useCallback(
@@ -148,6 +193,10 @@ export function AuthProvider({ children }) {
                 localStorage.setItem("user", JSON.stringify(nextUser));
                 setUser(nextUser);
                 userRef.current = nextUser;
+                const key = getFirstBioOnboardingStorageKey(nextUser.id);
+                setFirstBioOnboardingState(
+                    key ? normalizeFirstBioOnboardingState(readStoredJson(key)) : null
+                );
             }
 
             const effectiveRole = nextUser?.role || userRef.current?.role;
@@ -221,6 +270,12 @@ export function AuthProvider({ children }) {
                 localStorage.setItem("user", JSON.stringify(freshUser));
                 setUser(freshUser);
                 userRef.current = freshUser;
+                const onboardingKey = getFirstBioOnboardingStorageKey(freshUser.id);
+                setFirstBioOnboardingState(
+                    onboardingKey
+                        ? normalizeFirstBioOnboardingState(readStoredJson(onboardingKey))
+                        : null
+                );
 
                 if (freshUser.role === "owner") {
                     try {
@@ -284,6 +339,17 @@ export function AuthProvider({ children }) {
         [profiles, activeProfileId]
     );
 
+    const isCompletingFirstBio = useMemo(
+        () =>
+            isFirstBioOnboardingInProgress({
+                user,
+                profilesLoading,
+                profiles,
+                onboardingState: firstBioOnboardingState
+            }),
+        [user, profilesLoading, profiles, firstBioOnboardingState]
+    );
+
     const value = useMemo(
         () => ({
             token,
@@ -294,6 +360,10 @@ export function AuthProvider({ children }) {
             profile: activeProfile,
             profilesLoading,
             needsProfileSetup: Boolean(user?.role === "owner" && !profilesLoading && profiles.length === 0),
+            isCompletingFirstBio,
+            firstBioOnboardingState,
+            setFirstBioOnboardingProgress,
+            clearFirstBioOnboardingProgress,
             isAuthenticated: Boolean(token),
             isCheckingAuth,
             switchProfile,
@@ -310,6 +380,10 @@ export function AuthProvider({ children }) {
             activeProfileId,
             activeProfile,
             profilesLoading,
+            isCompletingFirstBio,
+            firstBioOnboardingState,
+            setFirstBioOnboardingProgress,
+            clearFirstBioOnboardingProgress,
             isCheckingAuth,
             switchProfile,
             refreshProfiles,

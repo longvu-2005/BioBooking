@@ -137,10 +137,6 @@ async function listAssets(accountId, userRole, query = {}, deps = {}, requestedP
     );
     const site = await getSiteByProfileId(pool, profile.Id);
 
-    if (!site) {
-        throw createHttpError(404, "Website Site chưa được khởi tạo.");
-    }
-
     const parsedPage = query.page !== undefined ? Number(query.page) : 1;
     const parsedLimit = query.limit !== undefined ? Number(query.limit) : 20;
     const page = Number.isInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
@@ -154,6 +150,18 @@ async function listAssets(accountId, userRole, query = {}, deps = {}, requestedP
 
     if (mimeType && !["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
         throw createHttpError(400, "mimeType không hợp lệ.", "mimeType");
+    }
+
+    if (!site) {
+        return {
+            assets: [],
+            pagination: {
+                page,
+                limit,
+                total: 0,
+                totalPages: 1
+            }
+        };
     }
 
     const request = pool
